@@ -1,14 +1,19 @@
 // popup.js - Chrome Side Panel Controller for LinkedIn Comment ID Extractor & 1-by-1 Reviewer
 
 document.addEventListener("DOMContentLoaded", () => {
-  // Navigation Tabs (Profiles, History)
+  // Navigation Tabs (Profiles, All Profiles, History)
   const tabExtractBtn = document.getElementById("tab-extract-btn");
+  const tabListBtn = document.getElementById("tab-list-btn");
+  const tabListCount = document.getElementById("tab-list-count");
   const tabHistoryBtn = document.getElementById("tab-history-btn");
 
   const extractView = document.getElementById("extract-view");
+  const listView = document.getElementById("list-view");
   const historyView = document.getElementById("history-view");
 
   // Extract View Elements
+  const inputCard = document.getElementById("input-card");
+  const postRepeatBadge = document.getElementById("post-repeat-badge");
   const postUrlInput = document.getElementById("post-url");
   const btnUseCurrent = document.getElementById("btn-use-current");
   const btnPasteUrl = document.getElementById("btn-paste-url");
@@ -32,12 +37,26 @@ document.addEventListener("DOMContentLoaded", () => {
   const reviewCounter = document.getElementById("review-counter");
   const reviewViewedCount = document.getElementById("review-viewed-count");
   const reviewActiveName = document.getElementById("review-active-name");
+  const reviewConnectBadge = document.getElementById("review-connect-badge");
   const reviewActiveHeadline = document.getElementById("review-active-headline");
   const reviewActiveId = document.getElementById("review-active-id");
 
   const btnReviewPrev = document.getElementById("btn-review-prev");
-  const btnReviewOpen = document.getElementById("btn-review-open");
   const btnReviewNext = document.getElementById("btn-review-next");
+  const btnReviewConnect = document.getElementById("btn-review-connect");
+  const reviewCapPill = document.getElementById("review-cap-pill");
+  const reviewConnectStatus = document.getElementById("review-connect-status");
+  const listConnectStatus = document.getElementById("list-connect-status");
+
+  // Connection Cap & Custom Note Elements
+  const btnResetCaps = document.getElementById("btn-reset-caps");
+  const inputRequestCap = document.getElementById("input-request-cap");
+  const sentCounterLabel = document.getElementById("sent-counter-label");
+  const inputOpenCap = document.getElementById("input-open-cap");
+  const openCounterLabel = document.getElementById("open-counter-label");
+  const customConnectNote = document.getElementById("custom-connect-note");
+  const noteCharCount = document.getElementById("note-char-count");
+  const btnInsertNameToken = document.getElementById("btn-insert-name-token");
 
   const badgeCount = document.getElementById("badge-count");
   const searchFilter = document.getElementById("search-filter");
@@ -57,11 +76,21 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const toast = document.getElementById("toast");
 
+  const DEFAULT_CONNECT_NOTE = "Hi {name}, I came across your comment on LinkedIn and would love to connect!";
+
   // State
   let currentProfiles = [];
   let activeReviewIndex = 0;
+  let activeSessionId = null;
+  let activePostUrl = "";
   let isExtracting = false;
+  let isSendingConnection = false;
   let activeTabId = null;
+  let requestCap = 20;
+  let requestsSentCount = 0;
+  let openCap = 0;
+  let profilesOpenedCount = 0;
+  let customNote = DEFAULT_CONNECT_NOTE;
 
   // Sync state with storage
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -75,6 +104,31 @@ document.addEventListener("DOMContentLoaded", () => {
         activeReviewIndex = changes.activeReviewIndex.newValue || 0;
         updateReviewerUI();
         renderProfiles(getFilteredProfiles());
+      }
+      if (changes.requestCap !== undefined) {
+        requestCap = normalizePositiveInt(changes.requestCap.newValue, 20, 1, 500);
+        updateCapAndNoteUI();
+      }
+      if (changes.requestsSentCount !== undefined) {
+        requestsSentCount = Math.max(0, parseInt(changes.requestsSentCount.newValue, 10) || 0);
+        updateCapAndNoteUI();
+      }
+      if (changes.openCap !== undefined) {
+        openCap = normalizePositiveInt(changes.openCap.newValue, 0, 0, 1000);
+        updateCapAndNoteUI();
+      }
+      if (changes.profilesOpenedCount !== undefined) {
+        profilesOpenedCount = Math.max(0, parseInt(changes.profilesOpenedCount.newValue, 10) || 0);
+        updateCapAndNoteUI();
+      }
+      if (changes.customConnectNote !== undefined) {
+        customNote = typeof changes.customConnectNote.newValue === "string"
+          ? changes.customConnectNote.newValue
+          : DEFAULT_CONNECT_NOTE;
+        updateCapAndNoteUI();
+      }
+      if (changes.history || changes.viewedByPost) {
+        checkPostUrlInHistory();
       }
     }
   });
@@ -127,31 +181,143 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Tab Navigation Handling
   tabExtractBtn.addEventListener("click", () => switchTab("extract"));
+  tabListBtn.addEventListener("click", () => {
+    switchTab("list");
+    renderProfiles(getFilteredProfiles());
+  });
   tabHistoryBtn.addEventListener("click", () => {
     switchTab("history");
     renderHistory();
   });
 
   function switchTab(tab) {
-    [tabExtractBtn, tabHistoryBtn].forEach((btn) => btn.classList.remove("active"));
-    [extractView, historyView].forEach((v) => v.classList.remove("active"));
+    [tabExtractBtn, tabListBtn, tabHistoryBtn].forEach((btn) => btn.classList.remove("active"));
+    [extractView, listView, historyView].forEach((v) => v.classList.remove("active"));
 
     if (tab === "extract") {
       tabExtractBtn.classList.add("active");
       extractView.classList.add("active");
+    } else if (tab === "list") {
+      tabListBtn.classList.add("active");
+      listView.classList.add("active");
     } else if (tab === "history") {
       tabHistoryBtn.classList.add("active");
       historyView.classList.add("active");
     }
   }
 
+  function normalizePositiveInt(val, fallback, minVal, maxVal) {
+    const parsed = parseInt(val, 10);
+    if (isNaN(parsed)) return fallback;
+    return Math.min(maxVal, Math.max(minVal, parsed));
+  }
+
   // Load Saved Profiles & State
   function loadStoredData() {
-    chrome.storage.local.get(["extractedProfiles", "activeReviewIndex"], (res) => {
-      currentProfiles = res.extractedProfiles || [];
-      activeReviewIndex = typeof res.activeReviewIndex === "number" ? res.activeReviewIndex : 0;
-      updateReviewerUI();
-      renderProfiles(getFilteredProfiles());
+    chrome.storage.local.get(
+      [
+        "extractedProfiles",
+        "activeReviewIndex",
+        "activeSessionId",
+        "activePostUrl",
+        "requestCap",
+        "requestsSentCount",
+        "openCap",
+        "profilesOpenedCount",
+        "customConnectNote"
+      ],
+      (res) => {
+        currentProfiles = res.extractedProfiles || [];
+        activeReviewIndex = typeof res.activeReviewIndex === "number" ? res.activeReviewIndex : 0;
+        activeSessionId = res.activeSessionId || null;
+        activePostUrl = res.activePostUrl || "";
+        requestCap = normalizePositiveInt(res.requestCap, 20, 1, 500);
+        requestsSentCount = Math.max(0, parseInt(res.requestsSentCount, 10) || 0);
+        openCap = normalizePositiveInt(res.openCap, 0, 0, 1000);
+        profilesOpenedCount = Math.max(0, parseInt(res.profilesOpenedCount, 10) || 0);
+        customNote =
+          typeof res.customConnectNote === "string" ? res.customConnectNote : DEFAULT_CONNECT_NOTE;
+
+        if (res.customConnectNote === undefined) {
+          chrome.storage.local.set({ customConnectNote: customNote });
+        }
+
+        updateCapAndNoteUI();
+        updateReviewerUI();
+        renderProfiles(getFilteredProfiles());
+        checkPostUrlInHistory();
+      }
+    );
+  }
+
+  function getPostCanonicalKey(url) {
+    if (!url || typeof url !== "string") return "";
+    const urnMatch = url.match(/urn:li:(?:activity|ugcPost|share):(\d+)/i);
+    if (urnMatch && urnMatch[1]) return `post:${urnMatch[1]}`;
+    const slugMatch = url.match(/(?:activity|ugcPost|share)-(\d+)/i);
+    if (slugMatch && slugMatch[1]) return `post:${slugMatch[1]}`;
+    return normalizeUrl(url).replace("://www.linkedin.com", "://linkedin.com");
+  }
+
+  function checkPostUrlInHistory() {
+    const rawUrl = (postUrlInput.value || "").trim();
+    const norm = normalizeUrl(rawUrl);
+    const canonKey = getPostCanonicalKey(rawUrl);
+    if (!norm || !rawUrl.toLowerCase().includes("linkedin.com")) {
+      if (inputCard) inputCard.classList.remove("repeat-post-card");
+      postUrlInput.classList.remove("repeat-post-input");
+      if (postRepeatBadge) {
+        postRepeatBadge.classList.add("hidden");
+        postRepeatBadge.textContent = "";
+      }
+      return;
+    }
+
+    chrome.storage.local.get(["history", "viewedByPost"], (res) => {
+      const history = res.history || [];
+      const viewedByPost = res.viewedByPost || {};
+      const matchingSessions = history.filter(
+        (s) =>
+          s &&
+          ((canonKey && getPostCanonicalKey(s.postUrl) === canonKey) ||
+            normalizeUrl(s.postUrl) === norm)
+      );
+      const savedMap = {
+        ...(viewedByPost[norm] || {}),
+        ...(canonKey && viewedByPost[canonKey] ? viewedByPost[canonKey] : {})
+      };
+
+      const viewedSet = new Set();
+      Object.entries(savedMap).forEach(([idKey, info]) => {
+        if (info && info.viewed) viewedSet.add(idKey.toLowerCase());
+      });
+      matchingSessions.forEach((sess) => {
+        (sess.profiles || []).forEach((p) => {
+          if (p && p.id && (p.viewed || p.previouslyViewed || p.connectionStatus)) {
+            viewedSet.add(p.id.toLowerCase());
+          }
+        });
+      });
+
+      const isRepeatPost =
+        matchingSessions.length > 1 ||
+        (matchingSessions.length === 1 && activeSessionId !== matchingSessions[0].id);
+
+      if (inputCard) inputCard.classList.toggle("repeat-post-card", isRepeatPost);
+      postUrlInput.classList.toggle("repeat-post-input", isRepeatPost);
+
+      if (postRepeatBadge) {
+        if (isRepeatPost) {
+          postRepeatBadge.textContent =
+            viewedSet.size > 0
+              ? `🔁 Repeat Post (${viewedSet.size} viewed)`
+              : "🔁 Repeat Post";
+          postRepeatBadge.classList.remove("hidden");
+        } else {
+          postRepeatBadge.classList.add("hidden");
+          postRepeatBadge.textContent = "";
+        }
+      }
     });
   }
 
@@ -169,17 +335,35 @@ document.addEventListener("DOMContentLoaded", () => {
             currentUrl.includes("/feed/")
           ) {
             postUrlInput.value = currentUrl;
+            checkPostUrlInHistory();
           }
         }
       }
     });
   }
 
+  if (chrome.tabs && chrome.tabs.onActivated) {
+    chrome.tabs.onActivated.addListener(() => {
+      checkActiveTab();
+    });
+  }
+  if (chrome.tabs && chrome.tabs.onUpdated) {
+    chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+      if (tab && tab.active && (changeInfo.url || changeInfo.status === "complete")) {
+        checkActiveTab();
+      }
+    });
+  }
+
+  postUrlInput.addEventListener("input", checkPostUrlInHistory);
+  postUrlInput.addEventListener("change", checkPostUrlInHistory);
+
   // Input Helpers
   btnUseCurrent.addEventListener("click", () => {
     getActiveTab((tab) => {
       if (tab && tab.url) {
         postUrlInput.value = tab.url;
+        checkPostUrlInHistory();
         showToast("Active tab URL inserted!");
       }
     });
@@ -190,6 +374,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const text = await navigator.clipboard.readText();
       if (text) {
         postUrlInput.value = text.trim();
+        checkPostUrlInHistory();
         showToast("URL pasted!");
       }
     } catch (e) {
@@ -200,6 +385,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   btnClearUrl.addEventListener("click", () => {
     postUrlInput.value = "";
+    checkPostUrlInHistory();
     postUrlInput.focus();
   });
 
@@ -223,16 +409,163 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // ==========================================
+  // CONNECTION CAP & CUSTOM NOTE CONTROLLER
+  // ==========================================
+  function updateCapAndNoteUI() {
+    if (document.activeElement !== inputRequestCap) {
+      inputRequestCap.value = requestCap;
+    }
+    if (document.activeElement !== inputOpenCap) {
+      inputOpenCap.value = openCap;
+    }
+    if (document.activeElement !== customConnectNote && customConnectNote.value !== customNote) {
+      customConnectNote.value = customNote;
+    }
+
+    const reqReached = requestCap > 0 && requestsSentCount >= requestCap;
+    const openReached = openCap > 0 && profilesOpenedCount >= openCap;
+
+    reviewCapPill.textContent = `${requestsSentCount} / ${requestCap}`;
+    reviewCapPill.classList.toggle("cap-reached", reqReached);
+
+    sentCounterLabel.textContent = `Sent: ${requestsSentCount}/${requestCap}`;
+    sentCounterLabel.classList.toggle("cap-reached", reqReached);
+
+    const openCapText = openCap > 0 ? openCap : "∞";
+    openCounterLabel.textContent = `Open: ${profilesOpenedCount}/${openCapText}`;
+    openCounterLabel.classList.toggle("cap-reached", openReached);
+
+    const noteLen = (customNote || "").length;
+    noteCharCount.textContent = `${noteLen} / 300`;
+    noteCharCount.classList.toggle("near-limit", noteLen > 200);
+  }
+
+  function setConnectStatus(msg, level = "ok") {
+    const targets = [reviewConnectStatus, listConnectStatus].filter(Boolean);
+    for (const el of targets) {
+      if (!msg) {
+        el.classList.add("hidden");
+        el.textContent = "";
+        el.className = "review-connect-status hidden";
+      } else {
+        el.textContent = msg;
+        el.className = `review-connect-status status-${level}`;
+      }
+    }
+  }
+
+  function canOpenAnotherProfile() {
+    if (openCap > 0 && profilesOpenedCount >= openCap) {
+      const msg = `Profile Open Cap reached (${profilesOpenedCount}/${openCap}). Increase Open Cap or click Reset.`;
+      setConnectStatus(msg, "warn");
+      showToast(msg);
+      return false;
+    }
+    return true;
+  }
+
+  function recordProfileOpened() {
+    profilesOpenedCount++;
+    chrome.storage.local.set({ profilesOpenedCount: profilesOpenedCount });
+    updateCapAndNoteUI();
+  }
+
+  inputRequestCap.addEventListener("input", () => {
+    const val = parseInt(inputRequestCap.value, 10);
+    if (!isNaN(val)) {
+      requestCap = Math.min(500, Math.max(1, val));
+      chrome.storage.local.set({ requestCap: requestCap });
+      updateCapAndNoteUI();
+    }
+  });
+
+  inputRequestCap.addEventListener("blur", () => {
+    requestCap = normalizePositiveInt(inputRequestCap.value, 20, 1, 500);
+    inputRequestCap.value = requestCap;
+    chrome.storage.local.set({ requestCap: requestCap });
+    updateCapAndNoteUI();
+  });
+
+  inputOpenCap.addEventListener("input", () => {
+    const val = parseInt(inputOpenCap.value, 10);
+    if (!isNaN(val)) {
+      openCap = Math.min(1000, Math.max(0, val));
+      chrome.storage.local.set({ openCap: openCap });
+      updateCapAndNoteUI();
+    }
+  });
+
+  inputOpenCap.addEventListener("blur", () => {
+    openCap = normalizePositiveInt(inputOpenCap.value, 0, 0, 1000);
+    inputOpenCap.value = openCap;
+    chrome.storage.local.set({ openCap: openCap });
+    updateCapAndNoteUI();
+  });
+
+  customConnectNote.addEventListener("input", () => {
+    customNote = customConnectNote.value;
+    chrome.storage.local.set({ customConnectNote: customNote });
+    updateCapAndNoteUI();
+  });
+
+  btnInsertNameToken.addEventListener("click", () => {
+    const token = "{name}";
+    const start = customConnectNote.selectionStart ?? customConnectNote.value.length;
+    const end = customConnectNote.selectionEnd ?? customConnectNote.value.length;
+    const currentVal = customConnectNote.value;
+    const nextVal = (currentVal.slice(0, start) + token + currentVal.slice(end)).slice(0, 300);
+    customConnectNote.value = nextVal;
+    customNote = nextVal;
+    customConnectNote.focus();
+    const newPos = Math.min(start + token.length, nextVal.length);
+    customConnectNote.setSelectionRange(newPos, newPos);
+    chrome.storage.local.set({ customConnectNote: customNote });
+    updateCapAndNoteUI();
+  });
+
+  btnResetCaps.addEventListener("click", () => {
+    requestsSentCount = 0;
+    profilesOpenedCount = 0;
+    chrome.storage.local.set({ requestsSentCount: 0, profilesOpenedCount: 0 }, () => {
+      updateCapAndNoteUI();
+      setConnectStatus("", "ok");
+      showToast("Session counters reset!");
+    });
+  });
+
+  // ==========================================
   // 1-BY-1 REVIEWER CONTROLLER
   // ==========================================
+  function renderReviewConnectBadge(status) {
+    if (!status) {
+      reviewConnectBadge.className = "connect-badge hidden";
+      reviewConnectBadge.textContent = "";
+      return;
+    }
+    if (status === "sent") {
+      reviewConnectBadge.className = "connect-badge connect-badge-sent";
+      reviewConnectBadge.textContent = "🤝 Sent";
+    } else if (status === "pending") {
+      reviewConnectBadge.className = "connect-badge connect-badge-pending";
+      reviewConnectBadge.textContent = "⏳ Pending";
+    } else if (status === "connected") {
+      reviewConnectBadge.className = "connect-badge connect-badge-connected";
+      reviewConnectBadge.textContent = "✓ Connected";
+    } else {
+      reviewConnectBadge.className = "connect-badge hidden";
+      reviewConnectBadge.textContent = "";
+    }
+  }
+
   function updateReviewerUI() {
     if (!currentProfiles || currentProfiles.length === 0) {
       reviewerCard.classList.remove("hidden");
       reviewCounter.textContent = "Profile 0 of 0";
-      reviewViewedCount.textContent = "0 viewed";
+      if (reviewViewedCount) reviewViewedCount.textContent = "0 viewed";
       reviewActiveName.textContent = "No profiles loaded";
       reviewActiveHeadline.textContent = "Extract IDs from post comments below or load from history";
       reviewActiveId.textContent = "@id";
+      renderReviewConnectBadge(null);
       btnReviewPrev.disabled = true;
       btnReviewNext.disabled = true;
       return;
@@ -249,9 +582,12 @@ document.addEventListener("DOMContentLoaded", () => {
     reviewCounter.textContent = `Profile ${activeReviewIndex + 1} of ${currentProfiles.length}`;
 
     const viewedCount = currentProfiles.filter((p) => p.viewed).length;
-    reviewViewedCount.textContent = `${viewedCount}/${currentProfiles.length} viewed`;
+    if (reviewViewedCount) {
+      reviewViewedCount.textContent = `${viewedCount}/${currentProfiles.length} viewed`;
+    }
 
     reviewActiveName.textContent = current.name || current.id;
+    renderReviewConnectBadge(current.connectionStatus);
     reviewActiveHeadline.textContent = current.headline || "LinkedIn Member";
     reviewActiveId.textContent = `@${current.id}`;
 
@@ -268,9 +604,68 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  function saveProfilesAndSyncHistory(extraUpdates = {}) {
+    chrome.storage.local.get(["history", "viewedByPost", "activeSessionId", "activePostUrl"], (res) => {
+      const history = res.history || [];
+      const viewedByPost = res.viewedByPost || {};
+      const sessId = activeSessionId || res.activeSessionId || null;
+      const postUrl = activePostUrl || res.activePostUrl || "";
+      const normUrl = normalizeUrl(postUrl);
+      const canonKey = getPostCanonicalKey(postUrl);
+
+      const stateMap = {};
+      currentProfiles.forEach((p) => {
+        if (!p || !p.id) return;
+        if (p.viewed || p.previouslyViewed || p.connectionStatus) {
+          stateMap[p.id.toLowerCase()] = {
+            viewed: !!(p.viewed || p.previouslyViewed),
+            connectionStatus: p.connectionStatus || ""
+          };
+        }
+      });
+
+      if (normUrl) {
+        const existingMap = viewedByPost[normUrl] || {};
+        viewedByPost[normUrl] = { ...existingMap, ...stateMap };
+      }
+      if (canonKey && canonKey !== normUrl) {
+        const existingCanon = viewedByPost[canonKey] || {};
+        viewedByPost[canonKey] = { ...existingCanon, ...stateMap };
+      }
+
+      let historyUpdated = false;
+      if (history.length > 0) {
+        const targetIdx = sessId
+          ? history.findIndex((h) => h.id === sessId)
+          : canonKey
+            ? history.findIndex((h) => getPostCanonicalKey(h.postUrl) === canonKey)
+            : normUrl
+              ? history.findIndex((h) => normalizeUrl(h.postUrl) === normUrl)
+              : -1;
+
+        if (targetIdx !== -1) {
+          history[targetIdx].profiles = currentProfiles;
+          historyUpdated = true;
+        }
+      }
+
+      const payload = {
+        extractedProfiles: currentProfiles,
+        viewedByPost: viewedByPost,
+        ...extraUpdates
+      };
+      if (historyUpdated) {
+        payload.history = history;
+      }
+
+      chrome.storage.local.set(payload);
+    });
+  }
+
   // 1-by-1 Next Button -> Marks viewed and opens NEXT profile
   btnReviewNext.addEventListener("click", () => {
     if (!currentProfiles || currentProfiles.length === 0) return;
+    if (!canOpenAnotherProfile()) return;
 
     // Mark current as viewed
     currentProfiles[activeReviewIndex].viewed = true;
@@ -282,12 +677,11 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const nextProfile = currentProfiles[activeReviewIndex];
+    recordProfileOpened();
+    setConnectStatus("", "ok");
     openInCurrentTab(nextProfile.profileUrl);
 
-    chrome.storage.local.set({
-      extractedProfiles: currentProfiles,
-      activeReviewIndex: activeReviewIndex
-    });
+    saveProfilesAndSyncHistory({ activeReviewIndex: activeReviewIndex });
 
     updateReviewerUI();
     renderProfiles(getFilteredProfiles());
@@ -298,8 +692,11 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!currentProfiles || currentProfiles.length === 0) return;
 
     if (activeReviewIndex > 0) {
+      if (!canOpenAnotherProfile()) return;
       activeReviewIndex--;
       const prevProfile = currentProfiles[activeReviewIndex];
+      recordProfileOpened();
+      setConnectStatus("", "ok");
       openInCurrentTab(prevProfile.profileUrl);
 
       chrome.storage.local.set({ activeReviewIndex: activeReviewIndex });
@@ -308,17 +705,144 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
-  // 1-by-1 Open Current Button -> Re-opens current profile in active tab
-  btnReviewOpen.addEventListener("click", () => {
-    if (!currentProfiles || currentProfiles.length === 0) return;
+  function validateNoteAndCap() {
+    const noteText = (customConnectNote.value || "").trim();
+    if (!noteText) {
+      setConnectStatus("Please write a custom note first — all requests must send with a note.", "err");
+      showToast("Custom note is required! Write it in Profiles tab.");
+      return null;
+    }
+    if (requestCap > 0 && requestsSentCount >= requestCap) {
+      const capMsg = `Request cap reached (${requestsSentCount}/${requestCap}). Increase cap or Reset.`;
+      setConnectStatus(capMsg, "warn");
+      showToast(capMsg);
+      return null;
+    }
+    return noteText;
+  }
 
-    const currentProfile = currentProfiles[activeReviewIndex];
-    currentProfile.viewed = true;
-    openInCurrentTab(currentProfile.profileUrl);
+  function setConnectButtonsBusy(busy, activeListBtn = null) {
+    isSendingConnection = busy;
+    btnReviewConnect.disabled = busy;
+    btnReviewConnect.textContent = busy ? "⏳ Sending..." : "🤝 Connect (with Note)";
+    if (activeListBtn) {
+      activeListBtn.disabled = busy;
+      if (busy) activeListBtn.textContent = "⏳ Sending...";
+    }
+  }
 
-    chrome.storage.local.set({ extractedProfiles: currentProfiles });
-    updateReviewerUI();
-    renderProfiles(getFilteredProfiles());
+  function executeConnectOnTab(tabId, noteText, activeListBtn = null) {
+    setConnectStatus("Scrolling to top & checking Connect (with 1s steps)...", "warn");
+    ensureContentScriptInjected(tabId, () => {
+      chrome.tabs.sendMessage(
+        tabId,
+        { action: "SEND_CONNECTION_REQUEST", note: noteText },
+        (res) => {
+          setConnectButtonsBusy(false, activeListBtn);
+
+          if (chrome.runtime.lastError) {
+            const errMsg = "Could not reach LinkedIn tab. Refresh the profile (F5) and try again.";
+            setConnectStatus(errMsg, "err");
+            showToast("Refresh LinkedIn profile (F5)");
+            renderProfiles(getFilteredProfiles());
+            return;
+          }
+
+          if (res && res.success) {
+            requestsSentCount++;
+            chrome.storage.local.set({ requestsSentCount: requestsSentCount });
+
+            if (res.profileId && currentProfiles.length > 0) {
+              const idx = currentProfiles.findIndex(
+                (p) => p.id && p.id.toLowerCase() === res.profileId.toLowerCase()
+              );
+              if (idx !== -1) {
+                currentProfiles[idx].connectionStatus = "sent";
+                currentProfiles[idx].viewed = true;
+                currentProfiles[idx].noteSent = res.note || noteText;
+                saveProfilesAndSyncHistory();
+              }
+            }
+
+            updateCapAndNoteUI();
+            updateReviewerUI();
+            renderProfiles(getFilteredProfiles());
+            setConnectStatus(res.message || "Connection request sent with note!", "ok");
+            showToast("🤝 Connection request sent with note!");
+          } else {
+            const status = res && res.status;
+            if (
+              res &&
+              res.profileId &&
+              currentProfiles.length > 0 &&
+              (status === "pending" || status === "already_connected")
+            ) {
+              const idx = currentProfiles.findIndex(
+                (p) => p.id && p.id.toLowerCase() === res.profileId.toLowerCase()
+              );
+              if (idx !== -1) {
+                currentProfiles[idx].connectionStatus =
+                  status === "pending" ? "pending" : "connected";
+                saveProfilesAndSyncHistory();
+                updateReviewerUI();
+              }
+            }
+
+            renderProfiles(getFilteredProfiles());
+            const failMsg = (res && res.message) || "Could not send connection request.";
+            setConnectStatus(failMsg, status === "pending" ? "warn" : "err");
+            showToast(failMsg);
+          }
+        }
+      );
+    });
+  }
+
+  function waitForTabAndConnect(tabId, currentStatus, noteText, activeListBtn = null) {
+    if (currentStatus && currentStatus !== "complete") {
+      setConnectStatus("Waiting for LinkedIn profile to finish loading...", "warn");
+      let started = false;
+      const finishWaiting = () => {
+        if (started) return;
+        started = true;
+        chrome.tabs.onUpdated.removeListener(onTabUpdated);
+        clearTimeout(fallbackTimer);
+        setTimeout(() => executeConnectOnTab(tabId, noteText, activeListBtn), 800);
+      };
+      const onTabUpdated = (tid, changeInfo) => {
+        if (tid === tabId && changeInfo.status === "complete") {
+          finishWaiting();
+        }
+      };
+      chrome.tabs.onUpdated.addListener(onTabUpdated);
+      const fallbackTimer = setTimeout(finishWaiting, 12000);
+    } else {
+      executeConnectOnTab(tabId, noteText, activeListBtn);
+    }
+  }
+
+  // Pinned Connect Button -> Sends connection request WITH custom note to currently open LinkedIn profile
+  btnReviewConnect.addEventListener("click", () => {
+    if (isSendingConnection) return;
+
+    const noteText = validateNoteAndCap();
+    if (!noteText) {
+      if (!(customConnectNote.value || "").trim()) customConnectNote.focus();
+      return;
+    }
+
+    getActiveTab((activeTab) => {
+      const tabUrl = (activeTab && (activeTab.pendingUrl || activeTab.url)) || "";
+      if (!activeTab || !activeTab.id || !/linkedin\.com\/in\//i.test(tabUrl)) {
+        const msg = "Open a LinkedIn profile (/in/...) in the active tab first, then click Connect.";
+        setConnectStatus(msg, "warn");
+        showToast("Open a LinkedIn profile first!");
+        return;
+      }
+
+      setConnectButtonsBusy(true);
+      waitForTabAndConnect(activeTab.id, activeTab.status, noteText);
+    });
   });
 
   // ==========================================
@@ -326,6 +850,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================
   function renderProfiles(profilesToRender) {
     badgeCount.textContent = `${profilesToRender.length} IDs`;
+    if (tabListCount) {
+      tabListCount.textContent = currentProfiles.length;
+    }
 
     if (!profilesToRender || profilesToRender.length === 0) {
       emptyState.classList.remove("hidden");
@@ -344,11 +871,37 @@ document.addEventListener("DOMContentLoaded", () => {
       let statusBadge = isViewed
         ? `<span class="badge-viewed">✓ Viewed</span>`
         : `<span class="badge-new">New</span>`;
+      if (profile.previouslyViewed) {
+        statusBadge = `<span class="badge-repeat-viewed">🔁 Viewed in History</span>`;
+      }
+
+      let connectStatusBadge = "";
+      if (profile.connectionStatus === "sent") {
+        connectStatusBadge = `<span class="badge-sent">🤝 Sent</span>`;
+      } else if (profile.connectionStatus === "pending") {
+        connectStatusBadge = `<span class="badge-pending">⏳ Pending</span>`;
+      } else if (profile.connectionStatus === "connected") {
+        connectStatusBadge = `<span class="badge-connected">✓ Connected</span>`;
+      }
 
       const li = document.createElement("li");
-      li.className = `profile-item ${isActive ? "active-profile" : ""}`;
+      li.className = `profile-item ${profile.previouslyViewed ? "repeat-viewed " : ""}${isActive ? "active-profile" : ""
+        }`.trim();
 
       const firstLetter = (profile.name || profile.id || "L").charAt(0).toUpperCase();
+
+      let reqLabel = "Request 🤝";
+      let reqDisabled = false;
+      if (profile.connectionStatus === "sent") {
+        reqLabel = "Sent ✓";
+        reqDisabled = true;
+      } else if (profile.connectionStatus === "pending") {
+        reqLabel = "Pending ⏳";
+        reqDisabled = true;
+      } else if (profile.connectionStatus === "connected") {
+        reqLabel = "Connected";
+        reqDisabled = true;
+      }
 
       li.innerHTML = `
         <div class="profile-avatar">${firstLetter}</div>
@@ -356,6 +909,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="profile-name-row">
             <span class="profile-name" title="Click to view in current tab">${escapeHtml(profile.name)}</span>
             ${statusBadge}
+            ${connectStatusBadge}
           </div>
           <div class="profile-headline" title="${escapeHtml(profile.headline)}">${escapeHtml(profile.headline)}</div>
           <div class="profile-id-row">
@@ -370,19 +924,22 @@ document.addEventListener("DOMContentLoaded", () => {
           <button class="btn-open-sm" title="Open in active tab">
             Open 🌐
           </button>
+          <button class="btn-request-sm" title="Send connection request with custom note" ${reqDisabled ? "disabled" : ""}>
+            ${reqLabel}
+          </button>
         </div>
       `;
 
       // Select and Open profile on click
       const selectAndOpen = () => {
+        if (!canOpenAnotherProfile()) return;
         if (originalIndex !== -1) {
           activeReviewIndex = originalIndex;
         }
         profile.viewed = true;
-        chrome.storage.local.set({
-          extractedProfiles: currentProfiles,
-          activeReviewIndex: activeReviewIndex
-        });
+        recordProfileOpened();
+        setConnectStatus("", "ok");
+        saveProfilesAndSyncHistory({ activeReviewIndex: activeReviewIndex });
 
         openInCurrentTab(profile.profileUrl);
         updateReviewerUI();
@@ -397,6 +954,57 @@ document.addEventListener("DOMContentLoaded", () => {
       li.querySelector(".btn-open-sm").addEventListener("click", (e) => {
         e.stopPropagation();
         selectAndOpen();
+      });
+
+      const reqBtn = li.querySelector(".btn-request-sm");
+      reqBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (isSendingConnection || reqDisabled) return;
+
+        const noteText = validateNoteAndCap();
+        if (!noteText) return;
+
+        if (originalIndex !== -1) {
+          activeReviewIndex = originalIndex;
+        }
+
+        getActiveTab((activeTab) => {
+          const currentUrl = (activeTab && (activeTab.pendingUrl || activeTab.url)) || "";
+          const targetSlug = (profile.id || "").toLowerCase();
+          const isAlreadyOnProfile =
+            activeTab &&
+            activeTab.id &&
+            targetSlug &&
+            currentUrl.toLowerCase().includes(`/in/${targetSlug}`);
+
+          if (isAlreadyOnProfile) {
+            profile.viewed = true;
+            saveProfilesAndSyncHistory({ activeReviewIndex: activeReviewIndex });
+            updateReviewerUI();
+            setConnectButtonsBusy(true, reqBtn);
+            waitForTabAndConnect(activeTab.id, activeTab.status, noteText, reqBtn);
+            return;
+          }
+
+          if (!canOpenAnotherProfile()) return;
+          profile.viewed = true;
+          recordProfileOpened();
+          saveProfilesAndSyncHistory({ activeReviewIndex: activeReviewIndex });
+          updateReviewerUI();
+
+          setConnectButtonsBusy(true, reqBtn);
+          setConnectStatus(`Opening ${profile.name || profile.id} to send request...`, "warn");
+
+          openInCurrentTab(profile.profileUrl, (targetTab) => {
+            if (!targetTab || !targetTab.id) {
+              setConnectButtonsBusy(false, reqBtn);
+              setConnectStatus("Could not open profile tab.", "err");
+              renderProfiles(getFilteredProfiles());
+              return;
+            }
+            waitForTabAndConnect(targetTab.id, "loading", noteText, reqBtn);
+          });
+        });
       });
 
       li.addEventListener("click", () => {
@@ -415,7 +1023,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // ==========================================
   // SAFE TAB NAVIGATION (SIDE PANEL COMPATIBLE)
   // ==========================================
-  function openInCurrentTab(url) {
+  function openInCurrentTab(url, onTabReady) {
     if (!url) return;
 
     getActiveTab((activeTab) => {
@@ -423,6 +1031,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!activeTab || isRestrictedUrl(activeTab.url)) {
         chrome.tabs.create({ url: url, active: true }, (newTab) => {
           if (newTab) activeTabId = newTab.id;
+          if (typeof onTabReady === "function") onTabReady(newTab);
         });
         return;
       }
@@ -432,12 +1041,20 @@ document.addEventListener("DOMContentLoaded", () => {
         chrome.tabs.update(activeTab.id, { url: url }, (updatedTab) => {
           if (chrome.runtime.lastError || !updatedTab) {
             console.warn("[SidePanel] tabs.update was rejected, opening tab:", chrome.runtime.lastError?.message);
-            chrome.tabs.create({ url: url, active: true });
+            chrome.tabs.create({ url: url, active: true }, (newTab) => {
+              if (newTab) activeTabId = newTab.id;
+              if (typeof onTabReady === "function") onTabReady(newTab);
+            });
+          } else if (typeof onTabReady === "function") {
+            onTabReady(updatedTab);
           }
         });
       } catch (err) {
         console.warn("[SidePanel] Exception updating tab:", err);
-        chrome.tabs.create({ url: url, active: true });
+        chrome.tabs.create({ url: url, active: true }, (newTab) => {
+          if (newTab) activeTabId = newTab.id;
+          if (typeof onTabReady === "function") onTabReady(newTab);
+        });
       }
     });
   }
@@ -635,14 +1252,24 @@ document.addEventListener("DOMContentLoaded", () => {
       const percent = Math.min(95, Math.round((request.count / maxLimit) * 100));
       updateStatus(`Expanding comments... (${request.count}/${maxLimit} IDs)`, request.message, percent);
       badgeCount.textContent = `${request.count} IDs`;
+      if (tabListCount) {
+        tabListCount.textContent = request.count;
+      }
     } else if (request.action === "EXTRACTION_COMPLETE") {
       setExtractingState(false);
       updateStatus("Extraction Complete!", request.message, 100);
       currentProfiles = request.profiles || [];
       activeReviewIndex = 0;
+      if (request.sessionId) activeSessionId = request.sessionId;
+      if (request.sourceUrl) activePostUrl = request.sourceUrl;
       updateReviewerUI();
       renderProfiles(getFilteredProfiles());
-      showToast(`Success! Extracted ${request.count} LinkedIn IDs.`);
+      const repeatCount = currentProfiles.filter((p) => p.previouslyViewed).length;
+      if (repeatCount > 0) {
+        showToast(`Extracted ${request.count} IDs (${repeatCount} viewed before in light red).`);
+      } else {
+        showToast(`Success! Extracted ${request.count} LinkedIn IDs.`);
+      }
       setTimeout(() => statusCard.classList.add("hidden"), 3000);
     } else if (request.action === "EXTRACTION_ERROR") {
       setExtractingState(false);
@@ -673,10 +1300,17 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  const CONTENT_SCRIPT_VERSION = "2.2.7";
+
   function ensureContentScriptInjected(tabId, callback) {
     chrome.tabs.sendMessage(tabId, { action: "PING" }, (response) => {
-      if (chrome.runtime.lastError || !response || response.status !== "pong") {
-        console.log("[SidePanel] PING failed, injecting content.js into tab", tabId);
+      if (
+        chrome.runtime.lastError ||
+        !response ||
+        response.status !== "pong" ||
+        response.version !== CONTENT_SCRIPT_VERSION
+      ) {
+        console.log("[SidePanel] PING failed or stale, injecting content.js into tab", tabId);
         chrome.scripting.executeScript(
           {
             target: { tabId: tabId },
@@ -721,7 +1355,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const profiles = getFilteredProfiles();
     if (profiles.length === 0) return showToast("No profiles to export.");
 
-    let csvContent = "LinkedIn ID,Name,Headline,Profile URL,Viewed,Extracted At\n";
+    let csvContent = "LinkedIn ID,Name,Headline,Profile URL,Viewed,Connection Status,Extracted At\n";
     profiles.forEach((p) => {
       const row = [
         `"${escapeCsv(p.id)}"`,
@@ -729,6 +1363,7 @@ document.addEventListener("DOMContentLoaded", () => {
         `"${escapeCsv(p.headline)}"`,
         `"${escapeCsv(p.profileUrl)}"`,
         `"${p.viewed ? "Yes" : "No"}"`,
+        `"${escapeCsv(p.connectionStatus || "")}"`,
         `"${escapeCsv(p.extractedAt || "")}"`
       ];
       csvContent += row.join(",") + "\n";
@@ -750,11 +1385,22 @@ document.addEventListener("DOMContentLoaded", () => {
     if (confirm("Clear extracted profiles list?")) {
       currentProfiles = [];
       activeReviewIndex = 0;
-      chrome.storage.local.set({ extractedProfiles: [], activeReviewIndex: 0 }, () => {
-        updateReviewerUI();
-        renderProfiles([]);
-        showToast("Extracted profiles cleared.");
-      });
+      activeSessionId = null;
+      activePostUrl = "";
+      chrome.storage.local.set(
+        {
+          extractedProfiles: [],
+          activeReviewIndex: 0,
+          activeSessionId: null,
+          activePostUrl: ""
+        },
+        () => {
+          updateReviewerUI();
+          renderProfiles([]);
+          checkPostUrlInHistory();
+          showToast("Extracted profiles cleared.");
+        }
+      );
     }
   });
 
@@ -762,8 +1408,9 @@ document.addEventListener("DOMContentLoaded", () => {
   // HISTORY SESSIONS VIEW
   // ==========================================
   function renderHistory() {
-    chrome.storage.local.get(["history"], (res) => {
+    chrome.storage.local.get(["history", "viewedByPost"], (res) => {
       const history = res.history || [];
+      const viewedByPost = res.viewedByPost || {};
       if (history.length === 0) {
         historyEmpty.classList.remove("hidden");
         historyList.innerHTML = "";
@@ -773,29 +1420,111 @@ document.addEventListener("DOMContentLoaded", () => {
       historyEmpty.classList.add("hidden");
       historyList.innerHTML = "";
 
+      // Count how many times each post URL appears in history
+      const postCounts = {};
+      const viewedIdsByPost = {};
+      history.forEach((sess) => {
+        const norm = getPostCanonicalKey(sess.postUrl) || normalizeUrl(sess.postUrl);
+        const rawNorm = normalizeUrl(sess.postUrl);
+        if (!norm) return;
+        postCounts[norm] = (postCounts[norm] || 0) + 1;
+        if (!viewedIdsByPost[norm]) viewedIdsByPost[norm] = new Map();
+
+        const savedMap = {
+          ...(rawNorm && viewedByPost[rawNorm] ? viewedByPost[rawNorm] : {}),
+          ...(viewedByPost[norm] ? viewedByPost[norm] : {})
+        };
+        Object.entries(savedMap).forEach(([idKey, info]) => {
+          if (info && info.viewed) {
+            const lower = idKey.toLowerCase();
+            if (!viewedIdsByPost[norm].has(lower)) {
+              viewedIdsByPost[norm].set(lower, idKey);
+            }
+          }
+        });
+        (sess.profiles || []).forEach((p) => {
+          if (p && p.id && (p.viewed || p.previouslyViewed || p.connectionStatus)) {
+            viewedIdsByPost[norm].set(p.id.toLowerCase(), p.id);
+          }
+        });
+      });
+
       history.forEach((session, idx) => {
+        const norm = getPostCanonicalKey(session.postUrl) || normalizeUrl(session.postUrl);
+        const isRepeatPost = norm && postCounts[norm] > 1;
+        const viewedList =
+          norm && viewedIdsByPost[norm] ? Array.from(viewedIdsByPost[norm].values()) : [];
+
         const li = document.createElement("li");
-        li.className = "history-item";
+        li.className = `history-item ${isRepeatPost ? "history-repeat" : ""}`.trim();
+
+        const viewedChipsHtml =
+          isRepeatPost && viewedList.length > 0
+            ? `<div class="history-viewed-box">
+                <span class="history-viewed-label">Viewed IDs (${viewedList.length}):</span>
+                <div class="history-viewed-list">
+                  ${viewedList
+              .map(
+                (id) =>
+                  `<span class="history-viewed-chip" data-id="${escapeHtml(id)}" title="Click to copy @${escapeHtml(id)}">@${escapeHtml(id)}</span>`
+              )
+              .join("")}
+                </div>
+              </div>`
+            : "";
 
         li.innerHTML = `
-          <div class="history-info">
-            <div class="history-date">${escapeHtml(session.date || "Unknown Date")}</div>
-            <div class="history-url" title="${escapeHtml(session.postUrl || "")}">${escapeHtml(session.postUrl || "LinkedIn Post")}</div>
-            <div class="history-count">📊 ${session.count || 0} IDs extracted</div>
+          <div class="history-top-row">
+            <div class="history-info">
+              <div class="history-date-row">
+                <div class="history-date">${escapeHtml(session.date || "Unknown Date")}</div>
+                ${isRepeatPost ? `<span class="history-repeat-badge">🔁 Repeat Post</span>` : ""}
+              </div>
+              <div class="history-url" title="${escapeHtml(session.postUrl || "")}">${escapeHtml(session.postUrl || "LinkedIn Post")}</div>
+              <div class="history-count">📊 ${session.count || 0} IDs extracted${viewedList.length > 0 ? ` • ${viewedList.length} viewed` : ""
+          }</div>
+            </div>
+            <div class="history-actions">
+              <button class="tool-btn btn-load-session" data-index="${idx}">Load</button>
+              <button class="tool-btn tool-btn-danger btn-del-session" data-index="${idx}">✕</button>
+            </div>
           </div>
-          <div class="history-actions">
-            <button class="tool-btn btn-load-session" data-index="${idx}">Load</button>
-            <button class="tool-btn tool-btn-danger btn-del-session" data-index="${idx}">✕</button>
-          </div>
+          ${viewedChipsHtml}
         `;
 
+        li.querySelectorAll(".history-viewed-chip").forEach((chip) => {
+          chip.addEventListener("click", (e) => {
+            e.stopPropagation();
+            const idVal = chip.getAttribute("data-id");
+            if (idVal) copyToClipboard(idVal, `Copied ID: ${idVal}`);
+          });
+        });
+
         li.querySelector(".btn-load-session").addEventListener("click", () => {
-          currentProfiles = session.profiles || [];
+          const viewedLowerSet = new Set(viewedList.map((id) => id.toLowerCase()));
+          currentProfiles = (session.profiles || []).map((p) => {
+            const key = (p.id || "").toLowerCase();
+            if (isRepeatPost && (p.viewed || p.previouslyViewed || viewedLowerSet.has(key))) {
+              return { ...p, viewed: true, previouslyViewed: true };
+            }
+            if (viewedLowerSet.has(key)) {
+              return { ...p, viewed: true };
+            }
+            return p;
+          });
           activeReviewIndex = 0;
+          activeSessionId = session.id || null;
+          activePostUrl = session.postUrl || "";
+
           chrome.storage.local.set(
-            { extractedProfiles: currentProfiles, activeReviewIndex: 0 },
+            {
+              extractedProfiles: currentProfiles,
+              activeReviewIndex: 0,
+              activeSessionId: activeSessionId,
+              activePostUrl: activePostUrl
+            },
             () => {
-              switchTab("extract");
+              switchTab(isRepeatPost && viewedList.length > 0 ? "list" : "extract");
               updateReviewerUI();
               renderProfiles(getFilteredProfiles());
               showToast(`Loaded ${currentProfiles.length} IDs from session.`);

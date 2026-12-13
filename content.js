@@ -428,6 +428,117 @@
     }
   }
 
+  function normalizePostUrl(url) {
+    if (!url || typeof url !== "string") return "";
+    return url
+      .split("?")[0]
+      .split("#")[0]
+      .replace(/\/+$/, "")
+      .toLowerCase()
+      .replace("://www.linkedin.com", "://linkedin.com");
+  }
+
+  function getPostCanonicalKey(url) {
+    if (!url || typeof url !== "string") return "";
+    const urnMatch = url.match(/urn:li:(?:activity|ugcPost|share):(\d+)/i);
+    if (urnMatch && urnMatch[1]) return `post:${urnMatch[1]}`;
+    const slugMatch = url.match(/(?:activity|ugcPost|share)-(\d+)/i);
+    if (slugMatch && slugMatch[1]) return `post:${slugMatch[1]}`;
+    return normalizePostUrl(url);
+  }
+
+  function mergeRepeatedPostHistory(profiles, postUrl, history = [], viewedByPost = {}) {
+    const normUrl = normalizePostUrl(postUrl);
+    const canonKey = getPostCanonicalKey(postUrl);
+    if (!normUrl && !canonKey) return profiles;
+
+    const matchingSessions = (history || []).filter(
+      (s) =>
+        s &&
+        ((canonKey && getPostCanonicalKey(s.postUrl) === canonKey) ||
+          (normUrl && normalizePostUrl(s.postUrl) === normUrl))
+    );
+    const savedMap = {
+      ...(viewedByPost && viewedByPost[normUrl] ? viewedByPost[normUrl] : {}),
+      ...(viewedByPost && canonKey && viewedByPost[canonKey] ? viewedByPost[canonKey] : {})
+    };
+    const isRepeatPost = matchingSessions.length > 0 || Object.keys(savedMap).length > 0;
+    if (!isRepeatPost) return profiles;
+
+    const prevStateById = new Map();
+    for (const [idKey, info] of Object.entries(savedMap)) {
+      if (info && (info.viewed || info.connectionStatus)) {
+        prevStateById.set(idKey.toLowerCase(), info);
+      }
+    }
+    for (const sess of matchingSessions) {
+      for (const p of sess.profiles || []) {
+        if (!p || !p.id) continue;
+        if (p.viewed || p.previouslyViewed || p.connectionStatus) {
+          const key = p.id.toLowerCase();
+          const prev = prevStateById.get(key) || {};
+          prevStateById.set(key, {
+            viewed: !!(prev.viewed || p.viewed || p.previouslyViewed),
+            connectionStatus: prev.connectionStatus || p.connectionStatus || ""
+          });
+        }
+      }
+    }
+
+    return profiles.map((p) => {
+      const key = (p.id || "").toLowerCase();
+      const prev = prevStateById.get(key);
+      if (prev && prev.viewed) {
+        return {
+          ...p,
+          viewed: true,
+          previouslyViewed: true,
+          connectionStatus: p.connectionStatus || prev.connectionStatus || undefined
+        };
+      }
+      return p;
+    });
+  }
+
+  function saveExtractionSession(profiles, sourceUrl, messageText) {
+    chrome.storage.local.get(["history", "viewedByPost"], (data) => {
+      const history = data.history || [];
+      const viewedByPost = data.viewedByPost || {};
+      const mergedProfiles = mergeRepeatedPostHistory(profiles, sourceUrl, history, viewedByPost);
+
+      const sessionRecord = {
+        id: Date.now(),
+        date: new Date().toLocaleString(),
+        postUrl: sourceUrl,
+        count: mergedProfiles.length,
+        profiles: mergedProfiles
+      };
+
+      const updatedHistory = [sessionRecord, ...history].slice(0, 30);
+
+      chrome.storage.local.set(
+        {
+          extractedProfiles: mergedProfiles,
+          lastSession: sessionRecord,
+          history: updatedHistory,
+          activeSessionId: sessionRecord.id,
+          activePostUrl: sourceUrl,
+          activeReviewIndex: 0
+        },
+        () => {
+          chrome.runtime.sendMessage({
+            action: "EXTRACTION_COMPLETE",
+            profiles: mergedProfiles,
+            count: mergedProfiles.length,
+            sourceUrl: sourceUrl,
+            sessionId: sessionRecord.id,
+            message: messageText
+          });
+        }
+      );
+    });
+  }
+
   async function runExtraction(options = {}) {
     if (isExtracting) return;
     isExtracting = true;
@@ -464,36 +575,11 @@
         profiles = profiles.slice(0, maxLimit);
       }
 
-      chrome.storage.local.get(["extractedProfiles", "history"], (data) => {
-        const history = data.history || [];
-        const sessionRecord = {
-          id: Date.now(),
-          date: new Date().toLocaleString(),
-          postUrl: sourceUrl,
-          count: profiles.length,
-          profiles: profiles
-        };
-
-        const updatedHistory = [sessionRecord, ...history].slice(0, 30);
-
-        chrome.storage.local.set(
-          {
-            extractedProfiles: profiles,
-            lastSession: sessionRecord,
-            history: updatedHistory,
-            activeReviewIndex: 0
-          },
-          () => {
-            chrome.runtime.sendMessage({
-              action: "EXTRACTION_COMPLETE",
-              profiles: profiles,
-              count: profiles.length,
-              sourceUrl: sourceUrl,
-              message: `Finished! Extracted ${profiles.length} LinkedIn IDs.`
-            });
-          }
-        );
-      });
+      saveExtractionSession(
+        profiles,
+        sourceUrl,
+        `Finished! Extracted ${profiles.length} LinkedIn IDs.`
+      );
 
       return profiles;
     } catch (err) {
@@ -511,17 +597,1018 @@
       profiles = profiles.slice(0, maxLimit);
     }
 
-    chrome.storage.local.set({ extractedProfiles: profiles, activeReviewIndex: 0 }, () => {
-      chrome.runtime.sendMessage({
-        action: "EXTRACTION_COMPLETE",
-        profiles: profiles,
-        count: profiles.length,
-        sourceUrl: window.location.href,
-        message: `Quick scan extracted ${profiles.length} LinkedIn IDs.`
-      });
-    });
+    const sourceUrl = window.location.href;
+    saveExtractionSession(
+      profiles,
+      sourceUrl,
+      `Quick scan extracted ${profiles.length} LinkedIn IDs.`
+    );
 
     return profiles;
+  }
+
+  // ==========================================
+  // PROFILE CONNECTION REQUEST ENGINE (WITH NOTE)
+  // ==========================================
+  function isElementVisible(el) {
+    if (!el) return false;
+    try {
+      const style = window.getComputedStyle(el);
+      if (style.visibility === "hidden" || style.opacity === "0") {
+        return false;
+      }
+      if (style.display === "none") {
+        return false;
+      }
+      if (style.display === "contents") {
+        return Array.from(el.children).some((child) => isElementVisible(child));
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function isElementEnabled(el) {
+    if (!el) return false;
+    return !el.disabled && el.getAttribute("aria-disabled") !== "true";
+  }
+
+  function queryAllDeep(root, selector) {
+    const results = [];
+    const seen = new Set();
+
+    const walk = (node) => {
+      if (!node || !node.querySelectorAll) return;
+      try {
+        node.querySelectorAll(selector).forEach((el) => {
+          if (!seen.has(el)) {
+            seen.add(el);
+            results.push(el);
+          }
+        });
+        node.querySelectorAll("*").forEach((el) => {
+          if (el.shadowRoot) walk(el.shadowRoot);
+          if (el.tagName === "IFRAME") {
+            try {
+              if (el.contentDocument) walk(el.contentDocument);
+            } catch (e) { }
+          }
+        });
+      } catch (e) { }
+    };
+
+    walk(root);
+    return results;
+  }
+
+  function closestDeep(el, selector) {
+    let cur = el;
+    while (cur) {
+      if (cur.nodeType === 1 && cur.matches && cur.matches(selector)) {
+        return cur;
+      }
+      if (cur.parentElement) {
+        cur = cur.parentElement;
+      } else {
+        const root = cur.getRootNode ? cur.getRootNode() : null;
+        cur = root && root.host ? root.host : null;
+      }
+    }
+    return null;
+  }
+
+  function isExcludedContainer(el) {
+    if (
+      closestDeep(
+        el,
+        "header#global-nav, nav, footer, aside, .scaffold-layout__aside, #msg-overlay, .msg-overlay-list-bubble, section[aria-label*='More profiles' i], section[aria-label*='People also viewed' i], section[aria-label*='People you may know' i]"
+      )
+    ) {
+      return true;
+    }
+
+    // Check only the immediate card/section so a multi-column wrapper isn't misclassified
+    const card = closestDeep(el, "section, .artdeco-card");
+    if (card) {
+      const firstHeading = queryAllDeep(card, "h2, h3")[0];
+      if (firstHeading) {
+        const hText = (firstHeading.innerText || "").trim().toLowerCase();
+        if (
+          hText.startsWith("more profiles for you") ||
+          hText.startsWith("people also viewed") ||
+          hText.startsWith("people you may know")
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function getActionTextAndAria(el) {
+    const text = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const aria = (el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().toLowerCase();
+    const href = (el.getAttribute("href") || "").toLowerCase();
+    return { text, aria, href };
+  }
+
+  function collectTopCardActions() {
+    const visibleMains = queryAllDeep(document, "main").filter((m) => isElementVisible(m));
+    const mainEl = visibleMains[0] || document.body;
+
+    const headings = queryAllDeep(mainEl, "h1, h2").filter(
+      (h) => !isExcludedContainer(h) && isElementVisible(h)
+    );
+    const h1 =
+      headings.find((h) => h.tagName === "H1") ||
+      headings.find((h) => h.getBoundingClientRect().top + window.scrollY < 750) ||
+      null;
+
+    const asideEl = queryAllDeep(document, "aside, .scaffold-layout__aside").find((a) =>
+      isElementVisible(a)
+    );
+    let asideLeft = asideEl ? asideEl.getBoundingClientRect().left : window.innerWidth;
+
+    const rightRailHeading = queryAllDeep(document, "h2, h3").find((heading) => {
+      if (!isElementVisible(heading)) return false;
+      const t = (heading.innerText || "").trim().toLowerCase();
+      return (
+        t.startsWith("more profiles for you") ||
+        t.startsWith("people also viewed") ||
+        t.startsWith("people you may know")
+      );
+    });
+    if (rightRailHeading) {
+      const railLeft = rightRailHeading.getBoundingClientRect().left;
+      const h1Right = h1 ? h1.getBoundingClientRect().left + 120 : 300;
+      if (railLeft > h1Right) {
+        asideLeft = Math.min(asideLeft, railLeft - 16);
+      }
+    }
+
+    const h1AbsTop = h1 ? h1.getBoundingClientRect().top + window.scrollY : null;
+    const minAbsTop = h1AbsTop !== null ? Math.max(0, h1AbsTop - 180) : 0;
+    const maxAbsTop = h1AbsTop !== null ? h1AbsTop + 520 : 1150;
+
+    let actions = queryAllDeep(mainEl, "button, a, [role='button']").filter((el) => {
+      if (isExcludedContainer(el) || !isElementVisible(el)) return false;
+      const rect = el.getBoundingClientRect();
+      const absTop = rect.top + window.scrollY;
+      return absTop >= minAbsTop && absTop <= maxAbsTop && rect.left < asideLeft;
+    });
+
+    // Fallback across whole document (minus excluded regions) if mainEl yielded nothing
+    if (actions.length === 0) {
+      actions = queryAllDeep(document, "button, a, [role='button']").filter((el) => {
+        if (isExcludedContainer(el) || !isElementVisible(el)) return false;
+        const rect = el.getBoundingClientRect();
+        const absTop = rect.top + window.scrollY;
+        return absTop >= minAbsTop && absTop <= maxAbsTop && rect.left < asideLeft;
+      });
+    }
+
+    actions.sort((a, b) => {
+      const ra = a.getBoundingClientRect();
+      const rb = b.getBoundingClientRect();
+      return ra.top - rb.top || ra.left - rb.left;
+    });
+
+    return { mainEl, h1, actions };
+  }
+
+  function isConnectMatch({ text, aria, href }) {
+    if (
+      text.includes("remove connection") ||
+      text.includes("disconnect") ||
+      text.includes("connections") ||
+      text.includes("mutual connection") ||
+      aria.includes("remove connection") ||
+      aria.includes("disconnect") ||
+      aria.includes("connections")
+    ) {
+      return false;
+    }
+    if (text === "connect" || text === "connect +" || text.startsWith("connect ")) return true;
+    if (aria === "connect" || /^invite\s+.+\s+to\s+connect/.test(aria) || aria.includes("to connect")) return true;
+    if (aria.startsWith("connect with ") && !aria.includes("connections")) return true;
+    if (href.includes("custom-invite")) return true;
+    return false;
+  }
+
+  function findThreeDotButton(actions) {
+    // Pass 1: Explicit aria-label / text / icon / attribute match
+    for (const el of actions) {
+      if (!isElementEnabled(el)) continue;
+      const { text, aria } = getActionTextAndAria(el);
+      const cls = (el.className || "").toString().toLowerCase();
+      const id = (el.id || "").toLowerCase();
+      const viewName = (el.getAttribute("data-view-name") || "").toLowerCase();
+      const testId = (el.getAttribute("data-testid") || el.getAttribute("data-test-id") || "").toLowerCase();
+
+      if (
+        aria === "more actions" ||
+        aria.includes("more actions") ||
+        aria === "more" ||
+        aria.includes("more options") ||
+        aria.includes("show more actions") ||
+        text === "more" ||
+        text === "..." ||
+        text === "•••" ||
+        text === "⋯" ||
+        id.includes("overflow") ||
+        viewName.includes("overflow") ||
+        testId.includes("overflow") ||
+        !!el.querySelector(
+          "[data-test-icon*='overflow'], svg[id*='overflow'], use[href*='overflow'], li-icon[type*='overflow']"
+        ) ||
+        (cls.includes("artdeco-dropdown__trigger") &&
+          !aria.includes("message") &&
+          !aria.includes("follow") &&
+          !aria.includes("notification") &&
+          (aria.includes("more") || text === "more" || !!el.querySelector("svg, li-icon")))
+      ) {
+        return el;
+      }
+    }
+
+    // Pass 2: Positional fallback in the CTA row (circular icon-only button next to Message / Follow / Sales Nav)
+    const anchorCta = actions.find((el) => {
+      const meta = getActionTextAndAria(el);
+      return (
+        meta.text === "message" ||
+        meta.text === "follow" ||
+        meta.text === "following" ||
+        meta.text === "pending" ||
+        meta.text.includes("save in sales navigator") ||
+        isConnectMatch(meta)
+      );
+    });
+
+    if (anchorCta) {
+      const anchorRect = anchorCta.getBoundingClientRect();
+      const rowCandidates = actions.filter((el) => {
+        if (el === anchorCta || !isElementEnabled(el)) return false;
+        const { text, aria } = getActionTextAndAria(el);
+        if (text.length > 4) return false;
+        if (aria.includes("message") || aria.includes("follow") || aria.includes("bell") || aria.includes("notification")) {
+          return false;
+        }
+        const rect = el.getBoundingClientRect();
+        return Math.abs(rect.top - anchorRect.top) <= 24 && rect.width <= 60 && !!el.querySelector("svg, li-icon");
+      });
+
+      if (rowCandidates.length > 0) {
+        return rowCandidates[rowCandidates.length - 1];
+      }
+    }
+
+    return null;
+  }
+
+  function isPendingMatch({ text, aria }) {
+    return (
+      text === "pending" ||
+      aria === "pending" ||
+      aria.includes("pending, click to withdraw") ||
+      aria.includes("withdraw invitation")
+    );
+  }
+
+  function isRemoveConnectionMatch({ text, aria }) {
+    return (
+      text.includes("remove connection") ||
+      text.includes("disconnect") ||
+      aria.includes("remove connection") ||
+      aria.includes("disconnect")
+    );
+  }
+
+  function findVisibleModal() {
+    const modals = queryAllDeep(
+      document,
+      "dialog[open], dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], .artdeco-modal, .send-invite, [data-test-modal-id]"
+    );
+    for (const modal of modals) {
+      if (closestDeep(modal, "#msg-overlay, .msg-overlay-list-bubble")) continue;
+      if (isElementVisible(modal)) {
+        // Confirm it isn't an unrelated tiny tooltip/popover if multiple dialogs exist
+        const txt = (modal.innerText || "").toLowerCase();
+        if (
+          txt.includes("add a note") ||
+          txt.includes("send without a note") ||
+          txt.includes("invitation") ||
+          txt.includes("weekly") ||
+          txt.includes("email") ||
+          findVisibleTextarea(modal)
+        ) {
+          return modal;
+        }
+      }
+    }
+
+    // Fallback: locate the visible "Add a note" / "Send without a note" / invite textarea directly
+    const inviteTrigger = queryAllDeep(document, "button, a, [role='button']").find((el) => {
+      if (!isElementVisible(el)) return false;
+      const { text, aria } = getActionTextAndAria(el);
+      return (
+        text === "add a note" ||
+        aria === "add a note" ||
+        text === "send without a note" ||
+        aria === "send without a note" ||
+        text === "send invitation" ||
+        aria === "send invitation"
+      );
+    });
+    if (inviteTrigger) {
+      const dialogAncestor = closestDeep(
+        inviteTrigger,
+        "dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], .artdeco-modal, .send-invite, div[class*='modal'], div[class*='dialog']"
+      );
+      if (dialogAncestor && isElementVisible(dialogAncestor)) return dialogAncestor;
+
+      // Walk up a few levels to cover both the heading, textarea, and buttons
+      let cur = inviteTrigger.parentElement;
+      for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+        const curText = (cur.innerText || "").toLowerCase();
+        const btns = queryAllDeep(cur, "button, a, [role='button']").filter((b) => isElementVisible(b));
+        if (
+          btns.length >= 2 &&
+          isElementVisible(cur) &&
+          (curText.includes("invitation") || curText.includes("personalize") || !!findVisibleTextarea(cur))
+        ) {
+          return cur;
+        }
+        const root = cur.getRootNode ? cur.getRootNode() : null;
+        cur = cur.parentElement || (root && root.host ? root.host : null);
+      }
+      return inviteTrigger.parentElement || document.body;
+    }
+
+    const activeTextarea = findVisibleTextarea(document);
+    if (activeTextarea) {
+      const dialogAncestor = closestDeep(
+        activeTextarea,
+        "dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], .artdeco-modal, .send-invite"
+      );
+      if (dialogAncestor && isElementVisible(dialogAncestor)) return dialogAncestor;
+
+      let cur = activeTextarea.parentElement;
+      for (let i = 0; i < 8 && cur && cur !== document.body; i++) {
+        const curText = (cur.innerText || "").toLowerCase();
+        const btns = queryAllDeep(cur, "button, [role='button']").filter((b) => isElementVisible(b));
+        if (btns.length >= 2 && (curText.includes("send") || curText.includes("cancel"))) {
+          return cur;
+        }
+        const root = cur.getRootNode ? cur.getRootNode() : null;
+        cur = cur.parentElement || (root && root.host ? root.host : null);
+      }
+      return activeTextarea.closest("form, div") || document.body;
+    }
+
+    return null;
+  }
+
+  function dismissModal(modal) {
+    if (!modal) return;
+    const dismissBtn = queryAllDeep(
+      modal,
+      "button[aria-label='Dismiss'], button[aria-label='Close'], button[aria-label='Cancel'], button.artdeco-modal__dismiss"
+    ).find((b) => isElementVisible(b));
+    if (dismissBtn) {
+      dismissBtn.click();
+    } else {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+  }
+
+  function findVisibleTextarea(container) {
+    if (!container) return null;
+    const inputs = queryAllDeep(
+      container,
+      "textarea[name='message'], textarea#custom-message, textarea, [role='textbox'][contenteditable='true'], [contenteditable='true']"
+    );
+    for (const el of inputs) {
+      if (closestDeep(el, "header#global-nav, nav, #msg-overlay, .msg-overlay-list-bubble")) continue;
+      if (isElementVisible(el)) return el;
+    }
+    return null;
+  }
+
+  async function clickAndWriteNote(inputEl, value) {
+    const doc = inputEl.ownerDocument || document;
+    const win = doc.defaultView || window;
+
+    // 1. Click inside the note box first so LinkedIn activates the field
+    inputEl.scrollIntoView({ behavior: "instant", block: "center" });
+    ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evtType) => {
+      try {
+        inputEl.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: win }));
+      } catch (e) { }
+    });
+    inputEl.click();
+    inputEl.focus();
+    await sleep(1000);
+
+    // 2. Write the message using browser insertText first, then native prototype setter if needed
+    const isTextArea = inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT";
+    try {
+      inputEl.focus();
+      if (isTextArea && typeof inputEl.select === "function") {
+        inputEl.select();
+      } else {
+        const range = doc.createRange();
+        range.selectNodeContents(inputEl);
+        const sel = win.getSelection();
+        if (sel) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+      doc.execCommand("insertText", false, value);
+    } catch (e) { }
+
+    const currentVal = isTextArea
+      ? (inputEl.value || "")
+      : (inputEl.innerText || inputEl.textContent || "");
+
+    if (currentVal.trim() !== value.trim()) {
+      try {
+        if (inputEl._valueTracker) {
+          inputEl._valueTracker.setValue("");
+        }
+      } catch (e) { }
+
+      if (isTextArea) {
+        const proto =
+          inputEl.tagName === "INPUT"
+            ? win.HTMLInputElement.prototype
+            : win.HTMLTextAreaElement.prototype;
+        const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+        if (descriptor && descriptor.set) {
+          descriptor.set.call(inputEl, value);
+        } else {
+          inputEl.value = value;
+        }
+      } else {
+        inputEl.textContent = value;
+      }
+
+      try {
+        inputEl.dispatchEvent(
+          new InputEvent("input", {
+            bubbles: true,
+            composed: true,
+            inputType: "insertText",
+            data: value
+          })
+        );
+      } catch (e) {
+        inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      inputEl.dispatchEvent(new Event("change", { bubbles: true }));
+      inputEl.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      inputEl.dispatchEvent(new KeyboardEvent("keyup", { key: " ", bubbles: true }));
+    }
+
+    await sleep(1000);
+  }
+
+  async function waitForProfilePageLoaded(maxWaitMs = 15000) {
+    const start = Date.now();
+    while (Date.now() - start < maxWaitMs) {
+      const ready = document.readyState === "complete";
+      const visibleMains = queryAllDeep(document, "main").filter((m) => isElementVisible(m));
+      const mainEl = visibleMains[0] || document.body;
+
+      const hasHeading = queryAllDeep(mainEl, "h1, h2").some(
+        (h) => !isExcludedContainer(h) && isElementVisible(h) && (h.innerText || "").trim().length > 0
+      );
+
+      const { actions } = collectTopCardActions();
+      const hasCta = actions.some((el) => {
+        const { text, aria, href } = getActionTextAndAria(el);
+        return (
+          isConnectMatch({ text, aria, href }) ||
+          isPendingMatch({ text, aria }) ||
+          text === "message" ||
+          text === "follow" ||
+          text === "following" ||
+          text === "more" ||
+          aria.includes("more actions") ||
+          text.includes("save in sales navigator")
+        );
+      });
+
+      if (ready && hasHeading && hasCta) {
+        return true;
+      }
+      await sleep(300);
+    }
+    return false;
+  }
+
+  function scrollToProfileTopFast() {
+    let scrolled = false;
+    const scrollEl = document.scrollingElement || document.documentElement;
+
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: "instant" });
+      scrolled = true;
+    }
+    if (scrollEl && scrollEl.scrollTop > 0) {
+      scrollEl.scrollTop = 0;
+      scrolled = true;
+    }
+    if (document.documentElement.scrollTop > 0) {
+      document.documentElement.scrollTop = 0;
+      scrolled = true;
+    }
+    if (document.body && document.body.scrollTop > 0) {
+      document.body.scrollTop = 0;
+      scrolled = true;
+    }
+
+    // Walk only ancestors of <main> (a handful of nodes, never scanning "*")
+    const mainEl = document.querySelector("main") || document.body;
+    let cur = mainEl;
+    while (cur && cur !== document.documentElement) {
+      if (cur.scrollTop && cur.scrollTop > 0) {
+        cur.scrollTop = 0;
+        scrolled = true;
+      }
+      const root = cur.getRootNode ? cur.getRootNode() : null;
+      cur = cur.parentElement || (root && root.host ? root.host : null);
+    }
+
+    return scrolled;
+  }
+
+  async function sendConnectionRequestOnProfile(noteTemplate) {
+    console.log("[LinkedIn Extractor v2.2.5] sendConnectionRequestOnProfile started.");
+    const profileId = extractIdFromUrl(window.location.href);
+    if (!profileId || !/\/in\//i.test(window.location.pathname)) {
+      return {
+        success: false,
+        status: "not_profile_page",
+        message: "Active tab is not a LinkedIn profile page (/in/...)."
+      };
+    }
+
+    // Instantly scroll to top if user was scrolled down
+    scrollToProfileTopFast();
+
+    // Wait only if page/top-card CTAs are still loading
+    await waitForProfilePageLoaded(15000);
+
+    // Quick guard in case hydration shifted scroll, then wait 1 sec before step 1
+    scrollToProfileTopFast();
+    await sleep(1000);
+
+    let { h1, actions: topActions } = collectTopCardActions();
+    const fullName = h1 ? h1.innerText.replace(/\s+/g, " ").trim() : profileId;
+    const firstName = (fullName.split(/\s+/)[0] || profileId || "there").trim();
+
+    const rawTemplate = (noteTemplate || "").trim();
+    if (!rawTemplate) {
+      return {
+        success: false,
+        status: "empty_note",
+        profileId,
+        message: "Custom note is empty. All connection requests must include a note."
+      };
+    }
+
+    const finalNote = rawTemplate
+      .replace(/\{\{?\s*(?:name|firstName)\s*\}?\}/gi, firstName)
+      .trim();
+
+    if (!finalNote) {
+      return {
+        success: false,
+        status: "empty_note",
+        profileId,
+        message: "Custom note is empty after formatting."
+      };
+    }
+
+    for (const el of topActions) {
+      const meta = getActionTextAndAria(el);
+      if (isPendingMatch(meta)) {
+        return {
+          success: false,
+          status: "pending",
+          profileId,
+          profileName: fullName,
+          message: "Connection request is already Pending."
+        };
+      }
+    }
+
+    let connectClicked = false;
+    let methodUsed = "";
+    let moreBtnSeen = false;
+    let menuLabelsSeen = [];
+
+    // If the LinkedIn invite modal is already open on screen, reuse it directly
+    let modal = findVisibleModal();
+    if (modal) {
+      connectClicked = true;
+      methodUsed = "existing_modal";
+    }
+
+    const tryDirectConnect = async (actions) => {
+      for (const el of actions) {
+        if (!isElementEnabled(el)) continue;
+        const meta = getActionTextAndAria(el);
+        if (isConnectMatch(meta)) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          await sleep(1000);
+          el.click();
+          return true;
+        }
+      }
+      return false;
+    };
+
+    // Step 1: First check if there is a direct Connect button and use it
+    if (await tryDirectConnect(topActions)) {
+      connectClicked = true;
+      methodUsed = "direct_button";
+    }
+
+    // Step 2: If no direct Connect button, wait 1 sec, open 3-dot section, wait 1 sec, and connect
+    if (!connectClicked) {
+      await sleep(1000);
+      ({ actions: topActions } = collectTopCardActions());
+
+      if (await tryDirectConnect(topActions)) {
+        connectClicked = true;
+        methodUsed = "direct_button";
+      }
+    }
+
+    if (!connectClicked) {
+      const moreBtn = findThreeDotButton(topActions);
+
+      if (moreBtn) {
+        moreBtnSeen = true;
+        const itemSelector =
+          "[role='menuitem'], [role='option'], [role='button'], button, a, li, div[tabindex], span[role='button']";
+        const beforeVisibleItems = new Set(
+          queryAllDeep(document, itemSelector).filter((el) => isElementVisible(el))
+        );
+
+        moreBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+        await sleep(1000);
+        moreBtn.click();
+        await sleep(1000);
+
+        const collectOpenedMenuItems = () => {
+          const dropdownScope = [];
+          const controlsId = moreBtn.getAttribute("aria-controls") || moreBtn.getAttribute("aria-owns");
+          if (controlsId) {
+            const controlledEl = document.getElementById(controlsId);
+            if (controlledEl) dropdownScope.push(controlledEl);
+          }
+          if (moreBtn.id) {
+            dropdownScope.push(
+              ...queryAllDeep(document, `[aria-labelledby='${CSS.escape(moreBtn.id)}']`)
+            );
+          }
+
+          const localDropdown = closestDeep(moreBtn, ".artdeco-dropdown");
+          if (localDropdown) {
+            dropdownScope.push(
+              ...queryAllDeep(localDropdown, ".artdeco-dropdown__content, [role='menu'], [role='listbox']")
+            );
+          }
+          dropdownScope.push(
+            ...queryAllDeep(
+              document,
+              ".artdeco-dropdown__content--is-open, .artdeco-dropdown__content[aria-hidden='false'], [role='menu'], [role='listbox'], [role='dialog'], .pvs-overflow-actions-dropdown__content, [data-test-overflow-menu], [data-popover-content], [popover], div[class*='popover'], div[class*='dropdown__content']"
+            )
+          );
+
+          const uniqueMenus = Array.from(new Set(dropdownScope)).filter((m) => isElementVisible(m));
+          const menuItems = [];
+          for (const menu of uniqueMenus) {
+            menuItems.push(...queryAllDeep(menu, itemSelector));
+            // Also catch custom React menu rows using plain div/span/p without ARIA roles
+            queryAllDeep(menu, "div, span, p").forEach((el) => {
+              const t = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+              if (t && t.length <= 35 && (t === "connect" || t.includes("remove connection") || t === "pending")) {
+                menuItems.push(el);
+              }
+            });
+          }
+
+          // Also include any items that newly appeared in the DOM after clicking More
+          const newlyAppeared = queryAllDeep(document, itemSelector).filter(
+            (el) => !beforeVisibleItems.has(el) && isElementVisible(el) && !isExcludedContainer(el)
+          );
+
+          return Array.from(new Set([...menuItems, ...newlyAppeared])).filter((item) =>
+            isElementVisible(item)
+          );
+        };
+
+        let visibleItems = collectOpenedMenuItems();
+
+        // Fallback if simple .click() didn't open a pointerdown-driven popover
+        if (visibleItems.length === 0) {
+          ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evtType) => {
+            try {
+              moreBtn.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window }));
+            } catch (e) { }
+          });
+          await sleep(1000);
+          visibleItems = collectOpenedMenuItems();
+        }
+
+        menuLabelsSeen = visibleItems
+          .map((item) => {
+            const { text, aria } = getActionTextAndAria(item);
+            return text || aria;
+          })
+          .filter(Boolean)
+          .slice(0, 12);
+
+        for (const item of visibleItems) {
+          const meta = getActionTextAndAria(item);
+          if (isPendingMatch(meta)) {
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            return {
+              success: false,
+              status: "pending",
+              profileId,
+              profileName: fullName,
+              message: "Connection request is already Pending."
+            };
+          }
+          if (isRemoveConnectionMatch(meta)) {
+            document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+            return {
+              success: false,
+              status: "already_connected",
+              profileId,
+              profileName: fullName,
+              message: "Already connected with this profile."
+            };
+          }
+        }
+
+        for (const item of visibleItems) {
+          if (!isElementEnabled(item)) continue;
+          const meta = getActionTextAndAria(item);
+          if (isConnectMatch(meta)) {
+            await sleep(1000);
+            item.click();
+            connectClicked = true;
+            methodUsed = "more_menu";
+            break;
+          }
+        }
+
+        if (!connectClicked) {
+          document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        }
+      }
+    }
+
+    if (!connectClicked) {
+      const seenLabels = topActions
+        .map((el) => {
+          const { text, aria } = getActionTextAndAria(el);
+          return text || aria;
+        })
+        .filter(Boolean)
+        .slice(0, 8)
+        .join(", ");
+      const menuInfo = moreBtnSeen
+        ? ` | More clicked, menu items (${menuLabelsSeen.length}): ${menuLabelsSeen.join(", ") || "none"}`
+        : " | No More/3-dot button found";
+      console.warn("[LinkedIn Extractor] Connect option not found.", seenLabels, menuInfo);
+      return {
+        success: false,
+        status: "unavailable",
+        profileId,
+        profileName: fullName,
+        message: `Connect option not found (top: ${seenLabels || "none"}${menuInfo}).`
+      };
+    }
+
+    // Wait for invitation modal to appear
+    if (!modal) {
+      for (let i = 0; i < 25; i++) {
+        await sleep(200);
+        modal = findVisibleModal();
+        if (modal) break;
+      }
+    }
+
+    if (!modal) {
+      return {
+        success: false,
+        status: "no_modal",
+        profileId,
+        profileName: fullName,
+        message: "Invitation modal did not open; could not attach note."
+      };
+    }
+
+    const modalText = (modal.innerText || "").toLowerCase();
+    if (
+      modalText.includes("weekly invitation limit") ||
+      modalText.includes("reached the weekly limit")
+    ) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "linkedin_limit",
+        profileId,
+        profileName: fullName,
+        message: "LinkedIn weekly invitation limit reached."
+      };
+    }
+
+    if (
+      queryAllDeep(modal, "input[name='email'], input[type='email']").length > 0 ||
+      modalText.includes("enter their email")
+    ) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "email_required",
+        profileId,
+        profileName: fullName,
+        message: "LinkedIn requires this member's email address to connect."
+      };
+    }
+
+    // Ensure "Add a note" textarea is open (ALWAYS send with note)
+    let textarea = findVisibleTextarea(modal);
+    if (!textarea) {
+      const modalButtons = queryAllDeep(modal, "button, a, [role='button']").filter((b) =>
+        isElementVisible(b)
+      );
+      const addNoteBtn = modalButtons.find((b) => {
+        const { text, aria } = getActionTextAndAria(b);
+        return (
+          aria === "add a note" ||
+          text === "add a note" ||
+          text.includes("add a note") ||
+          text.includes("add note") ||
+          text.includes("with note") ||
+          aria.includes("add a note")
+        );
+      });
+
+      if (!addNoteBtn || !isElementEnabled(addNoteBtn)) {
+        dismissModal(modal);
+        return {
+          success: false,
+          status: "note_unavailable",
+          profileId,
+          profileName: fullName,
+          message: "'Add a note' option is unavailable; request was NOT sent."
+        };
+      }
+
+      await sleep(1000);
+      addNoteBtn.click();
+
+      for (let i = 0; i < 20; i++) {
+        await sleep(150);
+        textarea = findVisibleTextarea(modal) || findVisibleTextarea(document);
+        if (textarea) {
+          modal = findVisibleModal() || modal;
+          break;
+        }
+      }
+    }
+
+    if (!textarea) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "note_unavailable",
+        profileId,
+        profileName: fullName,
+        message: "Note input box did not appear; request was NOT sent."
+      };
+    }
+
+    const domMaxAttr = textarea.getAttribute("maxlength");
+    const domMax = domMaxAttr ? parseInt(domMaxAttr, 10) : 300;
+    const maxAllowed = !isNaN(domMax) && domMax > 0 ? domMax : 300;
+
+    if (finalNote.length > maxAllowed) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "note_too_long",
+        profileId,
+        profileName: fullName,
+        message: `Note (${finalNote.length} chars) exceeds LinkedIn's ${maxAllowed}-char limit. Shorten note and retry.`
+      };
+    }
+
+    await sleep(1000);
+    await clickAndWriteNote(textarea, finalNote);
+
+    // Find "Send" button (strictly excluding "Send without a note")
+    const matchSendButton = (btns) =>
+      btns.find((b) => {
+        const { text, aria } = getActionTextAndAria(b);
+        if (
+          text.includes("without a note") ||
+          aria.includes("without a note") ||
+          text.includes("cancel") ||
+          text.includes("dismiss")
+        ) {
+          return false;
+        }
+        return (
+          aria === "send invitation" ||
+          aria === "send now" ||
+          aria === "send" ||
+          text === "send" ||
+          text === "send invitation" ||
+          text === "send now" ||
+          text === "send with note"
+        );
+      });
+
+    const findSendBtn = () => {
+      const modalBtns = queryAllDeep(modal, "button, [role='button']").filter((b) => isElementVisible(b));
+      let btn = matchSendButton(modalBtns);
+      if (!btn) {
+        const docBtns = queryAllDeep(document, "button, [role='button']").filter((b) => isElementVisible(b));
+        btn = matchSendButton(docBtns);
+      }
+      return btn;
+    };
+
+    let sendBtn = findSendBtn();
+    if (!sendBtn) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "send_not_found",
+        profileId,
+        profileName: fullName,
+        message: "Send button not found in invite modal."
+      };
+    }
+
+    if (!isElementEnabled(sendBtn)) {
+      await clickAndWriteNote(textarea, finalNote);
+      await sleep(1000);
+      sendBtn = findSendBtn();
+    }
+
+    if (!sendBtn || !isElementEnabled(sendBtn)) {
+      dismissModal(modal);
+      return {
+        success: false,
+        status: "send_disabled",
+        profileId,
+        profileName: fullName,
+        message: "Send button stayed disabled. Check your custom note and retry."
+      };
+    }
+
+    await sleep(1000);
+    sendBtn.click();
+    await sleep(1000);
+
+    const stillOpenModal = findVisibleModal();
+    if (stillOpenModal) {
+      const errEl = queryAllDeep(stillOpenModal, ".artdeco-inline-feedback--error, [role='alert']")[0];
+      if (errEl && isElementVisible(errEl)) {
+        const errMsg = errEl.innerText.trim();
+        dismissModal(stillOpenModal);
+        return {
+          success: false,
+          status: "send_error",
+          profileId,
+          profileName: fullName,
+          message: errMsg || "LinkedIn returned an error when sending the invitation."
+        };
+      }
+    }
+
+    return {
+      success: true,
+      status: "sent",
+      method: methodUsed,
+      profileId,
+      profileName: fullName,
+      note: finalNote,
+      message: `Connection request sent with note (${methodUsed === "more_menu" ? "More menu" : "Connect button"}).`
+    };
   }
 
   // ==========================================
@@ -547,8 +1634,19 @@
         sendResponse({ profiles: profiles, count: profiles.length });
       });
       return true;
+    } else if (request.action === "SEND_CONNECTION_REQUEST") {
+      sendConnectionRequestOnProfile(request.note)
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            success: false,
+            status: "error",
+            message: err && err.message ? err.message : "Failed to send connection request."
+          })
+        );
+      return true;
     } else if (request.action === "PING") {
-      sendResponse({ status: "pong", url: window.location.href });
+      sendResponse({ status: "pong", version: "2.2.7", url: window.location.href });
     }
     return true;
   };

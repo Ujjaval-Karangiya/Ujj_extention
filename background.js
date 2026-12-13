@@ -13,17 +13,35 @@ chrome.runtime.onInstalled.addListener(() => {
   console.log("LinkedIn Comment ID Extractor & Reviewer installed.");
   setupSidePanel();
 
-  chrome.storage.local.get(["extractedProfiles", "history", "activeReviewIndex"], (result) => {
-    if (!result.extractedProfiles) {
-      chrome.storage.local.set({ extractedProfiles: [] });
+  chrome.storage.local.get(
+    [
+      "extractedProfiles",
+      "history",
+      "activeReviewIndex",
+      "requestCap",
+      "requestsSentCount",
+      "openCap",
+      "profilesOpenedCount",
+      "customConnectNote"
+    ],
+    (result) => {
+      const defaults = {};
+      if (!result.extractedProfiles) defaults.extractedProfiles = [];
+      if (!result.history) defaults.history = [];
+      if (typeof result.activeReviewIndex !== "number") defaults.activeReviewIndex = 0;
+      if (typeof result.requestCap !== "number") defaults.requestCap = 20;
+      if (typeof result.requestsSentCount !== "number") defaults.requestsSentCount = 0;
+      if (typeof result.openCap !== "number") defaults.openCap = 0;
+      if (typeof result.profilesOpenedCount !== "number") defaults.profilesOpenedCount = 0;
+      if (typeof result.customConnectNote !== "string") {
+        defaults.customConnectNote =
+          "Hi {name}, I came across your comment on LinkedIn and would love to connect!";
+      }
+      if (Object.keys(defaults).length > 0) {
+        chrome.storage.local.set(defaults);
+      }
     }
-    if (!result.history) {
-      chrome.storage.local.set({ history: [] });
-    }
-    if (typeof result.activeReviewIndex !== "number") {
-      chrome.storage.local.set({ activeReviewIndex: 0 });
-    }
-  });
+  );
 });
 
 chrome.runtime.onStartup.addListener(() => {
