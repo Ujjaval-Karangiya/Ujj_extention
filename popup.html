@@ -21,7 +21,8 @@
       </div>
       <div class="header-nav">
         <button id="tab-extract-btn" class="nav-tab active">Profiles</button>
-        <button id="tab-list-btn" class="nav-tab">All Profiles <span id="tab-list-count"
+        <button id="tab-list-btn" class="nav-tab">All <span id="tab-list-count" class="nav-tab-badge">0</span></button>
+        <button id="tab-contacts-btn" class="nav-tab">Saved <span id="tab-contacts-count"
             class="nav-tab-badge">0</span></button>
         <button id="tab-history-btn" class="nav-tab">History</button>
       </div>
@@ -48,6 +49,7 @@
             <div id="review-active-id-row" class="review-id-row">
               <span id="review-active-id" class="id-chip" title="Click to copy ID">@id</span>
             </div>
+            <div id="review-active-contact-row" class="review-contact-row hidden"></div>
           </div>
 
           <div class="reviewer-controls">
@@ -70,45 +72,7 @@
           <div id="review-connect-status" class="review-connect-status hidden"></div>
         </div>
 
-        <!-- CONNECTION CAP & CUSTOM NOTE SECTION -->
-        <div id="connect-settings-card" class="card connect-settings-card">
-          <div class="connect-settings-header">
-            <span class="field-label connect-section-title">🤝 Connection Cap &amp; Custom Note</span>
-            <button id="btn-reset-caps" class="btn-text" title="Reset sent &amp; opened counters">↺ Reset</button>
-          </div>
 
-          <div class="limits-control-grid connect-caps-grid">
-            <div class="limit-setting-col">
-              <label for="input-request-cap" class="setting-mini-label">🎯 Request Cap</label>
-              <div class="cap-input-row">
-                <input type="number" id="input-request-cap" class="input-cap" min="1" max="500" value="20" />
-                <span id="sent-counter-label" class="cap-counter-chip">Sent: 0/20</span>
-              </div>
-            </div>
-
-            <div class="limit-setting-col">
-              <label for="input-open-cap" class="setting-mini-label">🌐 Open Cap (0 = ∞)</label>
-              <div class="cap-input-row">
-                <input type="number" id="input-open-cap" class="input-cap" min="0" max="1000" value="0" />
-                <span id="open-counter-label" class="cap-counter-chip">Open: 0/∞</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="custom-note-section">
-            <div class="note-label-row">
-              <label for="custom-connect-note" class="setting-mini-label">✍️ Customise Note (Always Required)</label>
-              <span id="note-char-count" class="note-char-count">0 / 300</span>
-            </div>
-            <textarea id="custom-connect-note" class="custom-note-textarea" rows="3" maxlength="300"
-              placeholder="Hi {name}, I saw your comment on LinkedIn and would love to connect!"></textarea>
-            <div class="note-helper-row">
-              <button type="button" id="btn-insert-name-token" class="btn-text note-token-btn"
-                title="Insert recipient's first name placeholder">+ {name}</button>
-              <span class="note-hint">Every connection request is sent with this note.</span>
-            </div>
-          </div>
-        </div>
 
         <!-- URL Input Card -->
         <div id="input-card" class="card input-card">
@@ -178,6 +142,48 @@
           </div>
         </div>
 
+
+        <!-- CONNECTION CAP & CUSTOM NOTE SECTION -->
+
+        <div id="connect-settings-card" class="card connect-settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">🤝 Connection Cap &amp; Custom Note</span>
+            <button id="btn-reset-caps" class="btn-text" title="Reset sent &amp; opened counters">↺ Reset</button>
+          </div>
+
+          <div class="limits-control-grid connect-caps-grid">
+            <div class="limit-setting-col">
+              <label for="input-request-cap" class="setting-mini-label">🎯 Request Cap</label>
+              <div class="cap-input-row">
+                <input type="number" id="input-request-cap" class="input-cap" min="1" max="500" value="20" />
+                <span id="sent-counter-label" class="cap-counter-chip">Sent: 0/20</span>
+              </div>
+            </div>
+
+            <div class="limit-setting-col">
+              <label for="input-open-cap" class="setting-mini-label">🌐 Open Cap (0 = ∞)</label>
+              <div class="cap-input-row">
+                <input type="number" id="input-open-cap" class="input-cap" min="0" max="1000" value="0" />
+                <span id="open-counter-label" class="cap-counter-chip">Open: 0/∞</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="custom-note-section">
+            <div class="note-label-row">
+              <label for="custom-connect-note" class="setting-mini-label">✍️ Customise Note (Always Required)</label>
+              <span id="note-char-count" class="note-char-count">0 / 300</span>
+            </div>
+            <textarea id="custom-connect-note" class="custom-note-textarea" rows="3" maxlength="300"
+              placeholder="Hi {name}, I saw your comment on LinkedIn and would love to connect!"></textarea>
+            <div class="note-helper-row">
+              <button type="button" id="btn-insert-name-token" class="btn-text note-token-btn"
+                title="Insert recipient's first name placeholder">+ {name}</button>
+              <span class="note-hint">Every connection request is sent with this note.</span>
+            </div>
+          </div>
+        </div>
+
         <!-- Status & Progress Indicator -->
         <div id="status-card" class="status-card hidden">
           <div class="status-indicator">
@@ -226,7 +232,37 @@
         </div>
       </section>
 
-      <!-- 3. HISTORY TAB VIEW -->
+      <!-- 3. SAVED CONTACTS VIEW (PHONE / PORTFOLIO / LINKEDIN ID) -->
+      <section id="contacts-view" class="tab-content">
+        <div class="results-header">
+          <div class="results-title-group">
+            <h2 class="section-title">Saved Contact Info</h2>
+            <span id="contacts-badge-count" class="badge">0 saved</span>
+          </div>
+          <input type="text" id="contacts-search-filter" class="search-input"
+            placeholder="🔍 Filter ID, name, phone, portfolio..." />
+        </div>
+
+        <div class="toolbar">
+          <button id="btn-copy-contacts" class="tool-btn" title="Copy LinkedIn ID, Phone &amp; Portfolio">📋 Copy
+            All</button>
+          <button id="btn-export-contacts-csv" class="tool-btn" title="Export Saved Contacts CSV">📥 CSV</button>
+          <button id="btn-export-contacts-json" class="tool-btn" title="Export Saved Contacts JSON">📄 JSON</button>
+          <button id="btn-clear-contacts" class="tool-btn tool-btn-danger" title="Clear saved contacts">🗑️</button>
+        </div>
+
+        <div id="contacts-container" class="profiles-container">
+          <div id="contacts-empty" class="empty-state">
+            <div class="empty-icon">📇</div>
+            <p class="empty-title">No saved contact info yet</p>
+            <p class="empty-subtitle">After sending a connection request with a note, Contact Info is opened and any
+              phone number or portfolio is saved here with the LinkedIn ID.</p>
+          </div>
+          <ul id="contacts-list" class="contacts-list"></ul>
+        </div>
+      </section>
+
+      <!-- 4. HISTORY TAB VIEW -->
       <section id="history-view" class="tab-content">
         <div class="history-header">
           <h2 class="section-title">Saved Sessions</h2>

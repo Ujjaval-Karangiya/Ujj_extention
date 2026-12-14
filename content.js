@@ -893,6 +893,7 @@
     for (const modal of modals) {
       if (closestDeep(modal, "#msg-overlay, .msg-overlay-list-bubble")) continue;
       if (isElementVisible(modal)) {
+        if (isContactInfoModal(modal)) continue;
         // Confirm it isn't an unrelated tiny tooltip/popover if multiple dialogs exist
         const txt = (modal.innerText || "").toLowerCase();
         if (
@@ -1154,6 +1155,13 @@
         status: "not_profile_page",
         message: "Active tab is not a LinkedIn profile page (/in/...)."
       };
+    }
+
+    // Dismiss any previously opened Contact Info modal so top-card CTAs are unobstructed
+    const openContactModal = findContactInfoModal();
+    if (openContactModal) {
+      dismissModal(openContactModal);
+      await sleep(400);
     }
 
     // Instantly scroll to top if user was scrolled down
@@ -1582,22 +1590,45 @@
 
     await sleep(1000);
     sendBtn.click();
-    await sleep(1000);
 
-    const stillOpenModal = findVisibleModal();
-    if (stillOpenModal) {
+    let sendErrorMsg = null;
+    for (let i = 0; i < 15; i++) {
+      await sleep(250);
+      const stillOpenModal = findVisibleModal();
+      if (!stillOpenModal) break;
       const errEl = queryAllDeep(stillOpenModal, ".artdeco-inline-feedback--error, [role='alert']")[0];
       if (errEl && isElementVisible(errEl)) {
-        const errMsg = errEl.innerText.trim();
+        sendErrorMsg = errEl.innerText.trim() || "LinkedIn returned an error when sending the invitation.";
         dismissModal(stillOpenModal);
-        return {
-          success: false,
-          status: "send_error",
-          profileId,
-          profileName: fullName,
-          message: errMsg || "LinkedIn returned an error when sending the invitation."
-        };
+        break;
       }
+    }
+
+    if (sendErrorMsg) {
+      return {
+        success: false,
+        status: "send_error",
+        profileId,
+        profileName: fullName,
+        message: sendErrorMsg
+      };
+    }
+
+    await sleep(800);
+    const contactInfo = await openAndExtractContactInfo(profileId, fullName);
+
+    const savedParts = [];
+    if (contactInfo.phoneNumber) savedParts.push(`Phone: ${contactInfo.phoneNumber}`);
+    if (contactInfo.portfolioUrl) savedParts.push(`Portfolio: ${contactInfo.portfolioUrl}`);
+
+    let statusDetailMsg = `Connection request sent with note (${methodUsed === "more_menu" ? "More menu" : "Connect button"}).`;
+    if (contactInfo.opened) {
+      statusDetailMsg +=
+        savedParts.length > 0
+          ? ` Saved ${savedParts.join(" | ")}.`
+          : " Contact Info opened (no phone or portfolio found).";
+    } else {
+      statusDetailMsg += " Could not open Contact Info.";
     }
 
     return {
@@ -1607,7 +1638,438 @@
       profileId,
       profileName: fullName,
       note: finalNote,
-      message: `Connection request sent with note (${methodUsed === "more_menu" ? "More menu" : "Connect button"}).`
+      contactInfo,
+      message: statusDetailMsg
+    };
+  }
+
+  // ==========================================
+  // CONTACT INFO OPENER & PORTFOLIO/PHONE EXTRACTOR
+  // ==========================================
+  function isContactInfoModal(modal) {
+    if (!modal) return false;
+    const txt = (modal.innerText || "").toLowerCase();
+    if (
+      txt.includes("add a note") ||
+      txt.includes("send without a note") ||
+      txt.includes("weekly invitation limit")
+    ) {
+      return false;
+    }
+    if (
+      queryAllDeep(
+        modal,
+        ".pv-contact-info, .ci-vanity-url, .ci-phone, .ci-websites, .ci-email, .pv-contact-info__contact-type"
+      ).length > 0
+    ) {
+      return true;
+    }
+    const headings = queryAllDeep(modal, "h1, h2, h3");
+    if (headings.some((h) => (h.innerText || "").toLowerCase().includes("contact info"))) {
+      return true;
+    }
+    if (
+      window.location.href.toLowerCase().includes("/overlay/contact-info") &&
+      (txt.includes("profile") || txt.includes("phone") || txt.includes("website") || txt.includes("email") || txt.includes("contact info"))
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function findContactInfoModal() {
+    const modals = queryAllDeep(
+      document,
+      "dialog[open], dialog, [role='dialog'], [role='alertdialog'], [aria-modal='true'], .artdeco-modal, [data-test-modal-id]"
+    );
+    for (const modal of modals) {
+      if (closestDeep(modal, "#msg-overlay, .msg-overlay-list-bubble")) continue;
+      if (isElementVisible(modal) && isContactInfoModal(modal)) {
+        return modal;
+      }
+    }
+    return null;
+  }
+
+  function findContactInfoTrigger() {
+    const visibleMains = queryAllDeep(document, "main").filter((m) => isElementVisible(m));
+    const mainEl = visibleMains[0] || document.body;
+
+    const searchScopes = [mainEl, document];
+    for (const scope of searchScopes) {
+      const candidates = queryAllDeep(scope, "a, button, [role='button']").filter(
+        (el) => !isExcludedContainer(el) && isElementVisible(el) && isElementEnabled(el)
+      );
+
+      // Pass 1: Explicit Contact Info id or overlay href
+      const byHrefOrId = candidates.find((el) => {
+        const href = (el.getAttribute("href") || "").toLowerCase();
+        const id = (el.id || "").toLowerCase();
+        return id === "top-card-text-details-contact-info" || href.includes("/overlay/contact-info");
+      });
+      if (byHrefOrId) return byHrefOrId;
+
+      // Pass 2: Text / aria-label match
+      const byLabel = candidates.find((el) => {
+        const { text, aria } = getActionTextAndAria(el);
+        return (
+          text === "contact info" ||
+          aria === "contact info" ||
+          (text.length <= 35 && /\bcontact info\b/i.test(text)) ||
+          /\bcontact info\b/i.test(aria)
+        );
+      });
+      if (byLabel) return byLabel;
+    }
+
+    return null;
+  }
+
+  function unwrapExternalUrl(rawHref) {
+    if (!rawHref || typeof rawHref !== "string") return "";
+    let href = rawHref.trim();
+    if (!href || href.startsWith("#") || /^(javascript|mailto|tel):/i.test(href)) {
+      return "";
+    }
+    try {
+      const parsed = new URL(href, window.location.origin);
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host.endsWith("linkedin.com") &&
+        (parsed.pathname.includes("/redir/redirect") || parsed.pathname.includes("/safety/go"))
+      ) {
+        const target = parsed.searchParams.get("url") || parsed.searchParams.get("u");
+        if (target) {
+          return decodeURIComponent(target).trim();
+        }
+      }
+      return parsed.href;
+    } catch (e) {
+      return href;
+    }
+  }
+
+  function isExternalPortfolioUrl(urlStr) {
+    if (!urlStr || typeof urlStr !== "string") return false;
+    try {
+      const normalized = /^https?:\/\//i.test(urlStr) ? urlStr : `https://${urlStr}`;
+      const parsed = new URL(normalized);
+      const host = parsed.hostname.toLowerCase();
+      if (!host || !host.includes(".")) return false;
+      if (
+        host === "linkedin.com" ||
+        host.endsWith(".linkedin.com") ||
+        host === "licdn.com" ||
+        host.endsWith(".licdn.com")
+      ) {
+        return false;
+      }
+      return parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function normalizeExternalUrl(rawUrl) {
+    if (!rawUrl) return "";
+    const trimmed = rawUrl.trim();
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(trimmed)) {
+      return `https://${trimmed}`;
+    }
+    return trimmed;
+  }
+
+  function cleanPhoneCandidate(raw) {
+    if (!raw || typeof raw !== "string") return "";
+    let cleaned = raw
+      .replace(/\((?:mobile|work|home|other|main|office|cell|fax|personal)\)/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!cleaned) return "";
+    const digits = (cleaned.match(/\d/g) || []).length;
+    if (digits < 7 || digits > 18) return "";
+    if (!/^[+\d\s().-]{7,28}(?:\s*(?:ext\.?|x)\s*\d{1,6})?$/i.test(cleaned)) return "";
+    return cleaned;
+  }
+
+  function extractContactDetailsFromModal(modal, profileId) {
+    const phoneSet = new Set();
+    const portfolioEntries = [];
+    const seenUrls = new Set();
+
+    const addPortfolio = (url, isPriorityPortfolio = false) => {
+      const unwrapped = unwrapExternalUrl(url) || url;
+      const normalized = normalizeExternalUrl(unwrapped);
+      if (!isExternalPortfolioUrl(normalized)) return;
+      const key = normalized.toLowerCase().replace(/\/+$/, "");
+      if (seenUrls.has(key)) return;
+      seenUrls.add(key);
+      portfolioEntries.push({ url: normalized, priority: isPriorityPortfolio ? 1 : 0 });
+    };
+
+    // 1. Direct tel: links anywhere in modal
+    queryAllDeep(modal, "a[href^='tel:']").forEach((a) => {
+      const rawTel = (a.getAttribute("href") || "").replace(/^tel:/i, "").trim() || (a.innerText || "");
+      const phone = cleanPhoneCandidate(rawTel);
+      if (phone) phoneSet.add(phone);
+    });
+
+    // 2. Classic LinkedIn Contact Info sections
+    const phoneSections = queryAllDeep(modal, ".ci-phone, section[class*='ci-phone']");
+    phoneSections.forEach((sec) => {
+      queryAllDeep(sec, "li, span, a, p").forEach((el) => {
+        if (!isElementVisible(el)) return;
+        const phone = cleanPhoneCandidate(el.innerText || el.textContent || "");
+        if (phone) phoneSet.add(phone);
+      });
+    });
+
+    const websiteSections = queryAllDeep(modal, ".ci-websites, section[class*='ci-websites']");
+    websiteSections.forEach((sec) => {
+      queryAllDeep(sec, "li, div").forEach((row) => {
+        const rowText = (row.innerText || "").toLowerCase();
+        const isPriority = rowText.includes("portfolio");
+        queryAllDeep(row, "a[href]").forEach((a) => {
+          const href = a.getAttribute("href") || "";
+          const label = (a.innerText || "").trim();
+          addPortfolio(href || label, isPriority);
+        });
+      });
+      queryAllDeep(sec, "a[href]").forEach((a) => {
+        const parentText = (a.parentElement ? a.parentElement.innerText : "").toLowerCase();
+        addPortfolio(a.getAttribute("href") || a.innerText || "", parentText.includes("portfolio"));
+      });
+    });
+
+    // 3. Generic / SDUI React section scanning by heading label ("Phone", "Website", "Portfolio")
+    const sectionHeadingNodes = queryAllDeep(modal, "h2, h3, h4, p, span, div").filter((el) => {
+      if (!isElementVisible(el)) return false;
+      const t = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+      return (
+        t === "phone" ||
+        t === "phone number" ||
+        t === "phone numbers" ||
+        t === "mobile" ||
+        t === "website" ||
+        t === "websites" ||
+        t === "portfolio" ||
+        t === "company website" ||
+        t === "personal website"
+      );
+    });
+
+    const KNOWN_CONTACT_LABELS = new Set([
+      "phone",
+      "phone number",
+      "phone numbers",
+      "mobile",
+      "website",
+      "websites",
+      "portfolio",
+      "company website",
+      "personal website",
+      "email",
+      "birthday",
+      "connected",
+      "address",
+      "im"
+    ]);
+
+    const findSectionContainer = (labelEl) => {
+      let cur = labelEl.parentElement;
+      for (let i = 0; i < 4 && cur && cur !== modal; i++) {
+        const headingsInside = queryAllDeep(cur, "h2, h3, h4").filter((h) => isElementVisible(h));
+        const labelHits = queryAllDeep(cur, "h2, h3, h4, p, span, div").filter((node) => {
+          if (!isElementVisible(node) || node.children.length > 0) return false;
+          const nt = (node.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+          return KNOWN_CONTACT_LABELS.has(nt);
+        });
+        if (headingsInside.length <= 1 && labelHits.length <= 1) {
+          const curTxt = (cur.innerText || "").trim();
+          const lblTxt = (labelEl.innerText || "").trim();
+          if (curTxt.length > lblTxt.length || queryAllDeep(cur, "a[href]").length > 0) {
+            return cur;
+          }
+        }
+        cur = cur.parentElement;
+      }
+      return labelEl.parentElement;
+    };
+
+    sectionHeadingNodes.forEach((lbl) => {
+      const t = (lbl.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+      const container = findSectionContainer(lbl);
+      if (!container) return;
+
+      if (t.includes("phone") || t === "mobile") {
+        queryAllDeep(container, "li, span, p, a, div").forEach((el) => {
+          if (el === lbl || !isElementVisible(el)) return;
+          const phone = cleanPhoneCandidate(el.innerText || el.textContent || "");
+          if (phone) phoneSet.add(phone);
+        });
+      } else if (t.includes("website") || t.includes("portfolio")) {
+        const isPortfolioHeading = t.includes("portfolio");
+        queryAllDeep(container, "a[href]").forEach((a) => {
+          const parentText = (a.parentElement ? a.parentElement.innerText : "").toLowerCase();
+          addPortfolio(
+            a.getAttribute("href") || a.innerText || "",
+            isPortfolioHeading || parentText.includes("portfolio")
+          );
+        });
+        // Plain-text URL fallback inside Website/Portfolio section
+        const lines = (container.innerText || "").split(/\r?\n/);
+        lines.forEach((line) => {
+          const cleanLine = line.replace(/\((?:portfolio|personal|company|blog|other|rss feed)\)/gi, "").trim();
+          if (
+            cleanLine &&
+            cleanLine.toLowerCase() !== t &&
+            (/^(?:https?:\/\/|www\.)/i.test(cleanLine) || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\S*$/i.test(cleanLine))
+          ) {
+            addPortfolio(cleanLine, isPortfolioHeading || line.toLowerCase().includes("portfolio"));
+          }
+        });
+      }
+    });
+
+    // 4. Fallback: external non-LinkedIn links inside Contact Info modal (excluding IM/Twitter/Email/Profile sections)
+    if (portfolioEntries.length === 0) {
+      queryAllDeep(modal, "a[href]").forEach((a) => {
+        if (!isElementVisible(a)) return;
+        if (
+          closestDeep(
+            a,
+            ".ci-vanity-url, .ci-email, .ci-phone, .ci-ims, .ci-twitter, .ci-address, .ci-birthday, .ci-connected"
+          )
+        ) {
+          return;
+        }
+        const href = a.getAttribute("href") || "";
+        const parentText = (a.parentElement ? a.parentElement.innerText : "").toLowerCase();
+        addPortfolio(href, parentText.includes("portfolio"));
+      });
+    }
+
+    // Sort explicit (Portfolio) entries first while preserving discovery order otherwise
+    portfolioEntries.sort((a, b) => b.priority - a.priority);
+
+    return {
+      linkedinId: profileId,
+      phoneNumbers: Array.from(phoneSet),
+      portfolioUrls: portfolioEntries.map((e) => e.url)
+    };
+  }
+
+  async function closeContactInfoModal(modal) {
+    if (!modal) return true;
+
+    const findCloseBtn = (container) =>
+      queryAllDeep(
+        container,
+        "button[aria-label*='dismiss' i], button[aria-label*='close' i], [role='button'][aria-label*='dismiss' i], [role='button'][aria-label*='close' i], button.artdeco-modal__dismiss, [data-test-modal-close-btn]"
+      ).find((b) => isElementVisible(b) && isElementEnabled(b));
+
+    const closeBtn = findCloseBtn(modal) || findCloseBtn(document);
+    if (closeBtn) {
+      closeBtn.click();
+    } else {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    }
+
+    for (let i = 0; i < 10; i++) {
+      await sleep(200);
+      if (!findContactInfoModal()) return true;
+      if (i === 3) {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      }
+      if (i === 6 && window.location.href.toLowerCase().includes("/overlay/contact-info")) {
+        window.history.back();
+      }
+    }
+
+    return !findContactInfoModal();
+  }
+
+  async function openAndExtractContactInfo(profileId, fullName) {
+    scrollToProfileTopFast();
+    await sleep(500);
+
+    let trigger = findContactInfoTrigger();
+    if (!trigger) {
+      await sleep(800);
+      trigger = findContactInfoTrigger();
+    }
+
+    if (!trigger) {
+      return {
+        opened: false,
+        linkedinId: profileId,
+        profileUrl: cleanProfileUrl(profileId),
+        name: fullName,
+        phoneNumber: "",
+        phoneNumbers: [],
+        portfolioUrl: "",
+        portfolioUrls: []
+      };
+    }
+
+    trigger.scrollIntoView({ behavior: "smooth", block: "center" });
+    await sleep(400);
+    trigger.click();
+
+    let modal = null;
+    for (let i = 0; i < 25; i++) {
+      await sleep(250);
+      modal = findContactInfoModal();
+      if (modal) break;
+      if (i === 5) {
+        ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evtType) => {
+          try {
+            trigger.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window }));
+          } catch (e) { }
+        });
+      }
+    }
+
+    if (!modal) {
+      return {
+        opened: false,
+        linkedinId: profileId,
+        profileUrl: cleanProfileUrl(profileId),
+        name: fullName,
+        phoneNumber: "",
+        phoneNumbers: [],
+        portfolioUrl: "",
+        portfolioUrls: []
+      };
+    }
+
+    // Wait for Contact Info details inside modal to finish loading
+    for (let i = 0; i < 12; i++) {
+      const loader = queryAllDeep(modal, ".artdeco-loader, [role='progressbar']").find((el) =>
+        isElementVisible(el)
+      );
+      const hasSection =
+        queryAllDeep(modal, ".pv-contact-info__contact-type, a[href], section").length > 0;
+      if (!loader && hasSection) break;
+      await sleep(250);
+    }
+    await sleep(500);
+
+    const extracted = extractContactDetailsFromModal(modal, profileId);
+    await sleep(300);
+    const closed = await closeContactInfoModal(modal);
+
+    return {
+      opened: true,
+      closed,
+      linkedinId: profileId,
+      profileUrl: cleanProfileUrl(profileId),
+      name: fullName,
+      phoneNumber: extracted.phoneNumbers.join(", "),
+      phoneNumbers: extracted.phoneNumbers,
+      portfolioUrl: extracted.portfolioUrls.join(", "),
+      portfolioUrls: extracted.portfolioUrls
     };
   }
 
@@ -1646,7 +2108,7 @@
         );
       return true;
     } else if (request.action === "PING") {
-      sendResponse({ status: "pong", version: "2.2.7", url: window.location.href });
+      sendResponse({ status: "pong", version: "2.3.1", url: window.location.href });
     }
     return true;
   };

@@ -22,12 +22,14 @@ chrome.runtime.onInstalled.addListener(() => {
       "requestsSentCount",
       "openCap",
       "profilesOpenedCount",
-      "customConnectNote"
+      "customConnectNote",
+      "savedContacts"
     ],
     (result) => {
       const defaults = {};
       if (!result.extractedProfiles) defaults.extractedProfiles = [];
       if (!result.history) defaults.history = [];
+      if (!result.savedContacts) defaults.savedContacts = [];
       if (typeof result.activeReviewIndex !== "number") defaults.activeReviewIndex = 0;
       if (typeof result.requestCap !== "number") defaults.requestCap = 20;
       if (typeof result.requestsSentCount !== "number") defaults.requestsSentCount = 0;

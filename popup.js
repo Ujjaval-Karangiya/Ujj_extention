@@ -1,14 +1,17 @@
 // popup.js - Chrome Side Panel Controller for LinkedIn Comment ID Extractor & 1-by-1 Reviewer
 
 document.addEventListener("DOMContentLoaded", () => {
-  // Navigation Tabs (Profiles, All Profiles, History)
+  // Navigation Tabs (Profiles, All, Saved, History)
   const tabExtractBtn = document.getElementById("tab-extract-btn");
   const tabListBtn = document.getElementById("tab-list-btn");
   const tabListCount = document.getElementById("tab-list-count");
+  const tabContactsBtn = document.getElementById("tab-contacts-btn");
+  const tabContactsCount = document.getElementById("tab-contacts-count");
   const tabHistoryBtn = document.getElementById("tab-history-btn");
 
   const extractView = document.getElementById("extract-view");
   const listView = document.getElementById("list-view");
+  const contactsView = document.getElementById("contacts-view");
   const historyView = document.getElementById("history-view");
 
   // Extract View Elements
@@ -40,6 +43,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const reviewConnectBadge = document.getElementById("review-connect-badge");
   const reviewActiveHeadline = document.getElementById("review-active-headline");
   const reviewActiveId = document.getElementById("review-active-id");
+  const reviewActiveContactRow = document.getElementById("review-active-contact-row");
 
   const btnReviewPrev = document.getElementById("btn-review-prev");
   const btnReviewNext = document.getElementById("btn-review-next");
@@ -69,6 +73,16 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnExportJson = document.getElementById("btn-export-json");
   const btnClearResults = document.getElementById("btn-clear-results");
 
+  // Saved Contacts Elements
+  const contactsBadgeCount = document.getElementById("contacts-badge-count");
+  const contactsSearchFilter = document.getElementById("contacts-search-filter");
+  const contactsEmpty = document.getElementById("contacts-empty");
+  const contactsList = document.getElementById("contacts-list");
+  const btnCopyContacts = document.getElementById("btn-copy-contacts");
+  const btnExportContactsCsv = document.getElementById("btn-export-contacts-csv");
+  const btnExportContactsJson = document.getElementById("btn-export-contacts-json");
+  const btnClearContacts = document.getElementById("btn-clear-contacts");
+
   // History Elements
   const historyEmpty = document.getElementById("history-empty");
   const historyList = document.getElementById("history-list");
@@ -80,6 +94,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // State
   let currentProfiles = [];
+  let savedContacts = [];
   let activeReviewIndex = 0;
   let activeSessionId = null;
   let activePostUrl = "";
@@ -129,6 +144,12 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       if (changes.history || changes.viewedByPost) {
         checkPostUrlInHistory();
+      }
+      if (changes.savedContacts) {
+        savedContacts = changes.savedContacts.newValue || [];
+        updateReviewerUI();
+        renderProfiles(getFilteredProfiles());
+        renderSavedContacts();
       }
     }
   });
@@ -185,14 +206,20 @@ document.addEventListener("DOMContentLoaded", () => {
     switchTab("list");
     renderProfiles(getFilteredProfiles());
   });
+  tabContactsBtn.addEventListener("click", () => {
+    switchTab("contacts");
+    renderSavedContacts();
+  });
   tabHistoryBtn.addEventListener("click", () => {
     switchTab("history");
     renderHistory();
   });
 
   function switchTab(tab) {
-    [tabExtractBtn, tabListBtn, tabHistoryBtn].forEach((btn) => btn.classList.remove("active"));
-    [extractView, listView, historyView].forEach((v) => v.classList.remove("active"));
+    [tabExtractBtn, tabListBtn, tabContactsBtn, tabHistoryBtn].forEach((btn) =>
+      btn.classList.remove("active")
+    );
+    [extractView, listView, contactsView, historyView].forEach((v) => v.classList.remove("active"));
 
     if (tab === "extract") {
       tabExtractBtn.classList.add("active");
@@ -200,6 +227,9 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (tab === "list") {
       tabListBtn.classList.add("active");
       listView.classList.add("active");
+    } else if (tab === "contacts") {
+      tabContactsBtn.classList.add("active");
+      contactsView.classList.add("active");
     } else if (tab === "history") {
       tabHistoryBtn.classList.add("active");
       historyView.classList.add("active");
@@ -224,10 +254,12 @@ document.addEventListener("DOMContentLoaded", () => {
         "requestsSentCount",
         "openCap",
         "profilesOpenedCount",
-        "customConnectNote"
+        "customConnectNote",
+        "savedContacts"
       ],
       (res) => {
         currentProfiles = res.extractedProfiles || [];
+        savedContacts = res.savedContacts || [];
         activeReviewIndex = typeof res.activeReviewIndex === "number" ? res.activeReviewIndex : 0;
         activeSessionId = res.activeSessionId || null;
         activePostUrl = res.activePostUrl || "";
@@ -245,6 +277,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateCapAndNoteUI();
         updateReviewerUI();
         renderProfiles(getFilteredProfiles());
+        renderSavedContacts();
         checkPostUrlInHistory();
       }
     );
@@ -557,6 +590,55 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function getSavedContactForId(linkedinId) {
+    if (!linkedinId) return null;
+    const key = linkedinId.toLowerCase();
+    return savedContacts.find((c) => c && c.linkedinId && c.linkedinId.toLowerCase() === key) || null;
+  }
+
+  function renderContactChipsInto(containerEl, phoneNumber, portfolioUrl) {
+    if (!containerEl) return;
+    containerEl.innerHTML = "";
+
+    const hasPhone = !!(phoneNumber && phoneNumber.trim());
+    const hasPortfolio = !!(portfolioUrl && portfolioUrl.trim());
+
+    if (!hasPhone && !hasPortfolio) {
+      containerEl.classList.add("hidden");
+      return;
+    }
+
+    containerEl.classList.remove("hidden");
+
+    if (hasPhone) {
+      const phoneChip = document.createElement("button");
+      phoneChip.type = "button";
+      phoneChip.className = "contact-chip";
+      phoneChip.title = `Click to copy phone: ${phoneNumber}`;
+      phoneChip.textContent = `📞 ${phoneNumber}`;
+      phoneChip.addEventListener("click", (e) => {
+        e.stopPropagation();
+        copyToClipboard(phoneNumber, `Copied phone: ${phoneNumber}`);
+      });
+      containerEl.appendChild(phoneChip);
+    }
+
+    if (hasPortfolio) {
+      const firstPortfolio = portfolioUrl.split(",")[0].trim();
+      const portChip = document.createElement("a");
+      portChip.className = "contact-chip contact-chip-portfolio";
+      portChip.href = firstPortfolio;
+      portChip.target = "_blank";
+      portChip.rel = "noopener noreferrer";
+      portChip.title = `Open portfolio (${portfolioUrl})`;
+      portChip.textContent = `🌐 ${firstPortfolio.replace(/^https?:\/\//i, "")}`;
+      portChip.addEventListener("click", (e) => {
+        e.stopPropagation();
+      });
+      containerEl.appendChild(portChip);
+    }
+  }
+
   function updateReviewerUI() {
     if (!currentProfiles || currentProfiles.length === 0) {
       reviewerCard.classList.remove("hidden");
@@ -565,6 +647,7 @@ document.addEventListener("DOMContentLoaded", () => {
       reviewActiveName.textContent = "No profiles loaded";
       reviewActiveHeadline.textContent = "Extract IDs from post comments below or load from history";
       reviewActiveId.textContent = "@id";
+      renderContactChipsInto(reviewActiveContactRow, "", "");
       renderReviewConnectBadge(null);
       btnReviewPrev.disabled = true;
       btnReviewNext.disabled = true;
@@ -590,6 +673,13 @@ document.addEventListener("DOMContentLoaded", () => {
     renderReviewConnectBadge(current.connectionStatus);
     reviewActiveHeadline.textContent = current.headline || "LinkedIn Member";
     reviewActiveId.textContent = `@${current.id}`;
+
+    const savedMatch = getSavedContactForId(current.id);
+    renderContactChipsInto(
+      reviewActiveContactRow,
+      current.phoneNumber || (savedMatch && savedMatch.phoneNumber) || "",
+      current.portfolioUrl || (savedMatch && savedMatch.portfolioUrl) || ""
+    );
 
     btnReviewPrev.disabled = activeReviewIndex <= 0;
     btnReviewNext.disabled = false;
@@ -731,8 +821,42 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function upsertSavedContact(contactInfo, fallbackName = "") {
+    if (!contactInfo || !contactInfo.linkedinId) return false;
+    const phoneNumber = (contactInfo.phoneNumber || "").trim();
+    const portfolioUrl = (contactInfo.portfolioUrl || "").trim();
+    if (!phoneNumber && !portfolioUrl) return false;
+
+    const idKey = contactInfo.linkedinId.toLowerCase();
+    const existingIdx = savedContacts.findIndex(
+      (c) => c && c.linkedinId && c.linkedinId.toLowerCase() === idKey
+    );
+    const existing = existingIdx !== -1 ? savedContacts[existingIdx] : null;
+
+    const record = {
+      linkedinId: contactInfo.linkedinId,
+      name: contactInfo.name || fallbackName || (existing && existing.name) || contactInfo.linkedinId,
+      profileUrl:
+        contactInfo.profileUrl ||
+        (existing && existing.profileUrl) ||
+        `https://www.linkedin.com/in/${contactInfo.linkedinId}/`,
+      phoneNumber: phoneNumber || (existing && existing.phoneNumber) || "",
+      portfolioUrl: portfolioUrl || (existing && existing.portfolioUrl) || "",
+      savedAt: new Date().toISOString()
+    };
+
+    const nextList = savedContacts.filter(
+      (c) => !(c && c.linkedinId && c.linkedinId.toLowerCase() === idKey)
+    );
+    nextList.unshift(record);
+    savedContacts = nextList;
+    chrome.storage.local.set({ savedContacts: savedContacts });
+    renderSavedContacts();
+    return true;
+  }
+
   function executeConnectOnTab(tabId, noteText, activeListBtn = null) {
-    setConnectStatus("Scrolling to top & checking Connect (with 1s steps)...", "warn");
+    setConnectStatus("Sending request with note & checking Contact Info...", "warn");
     ensureContentScriptInjected(tabId, () => {
       chrome.tabs.sendMessage(
         tabId,
@@ -752,6 +876,9 @@ document.addEventListener("DOMContentLoaded", () => {
             requestsSentCount++;
             chrome.storage.local.set({ requestsSentCount: requestsSentCount });
 
+            const contactInfo = res.contactInfo || {};
+            let matchedProfileName = res.profileName || "";
+
             if (res.profileId && currentProfiles.length > 0) {
               const idx = currentProfiles.findIndex(
                 (p) => p.id && p.id.toLowerCase() === res.profileId.toLowerCase()
@@ -760,15 +887,35 @@ document.addEventListener("DOMContentLoaded", () => {
                 currentProfiles[idx].connectionStatus = "sent";
                 currentProfiles[idx].viewed = true;
                 currentProfiles[idx].noteSent = res.note || noteText;
+                if (contactInfo.phoneNumber) {
+                  currentProfiles[idx].phoneNumber = contactInfo.phoneNumber;
+                }
+                if (contactInfo.portfolioUrl) {
+                  currentProfiles[idx].portfolioUrl = contactInfo.portfolioUrl;
+                }
+                matchedProfileName = matchedProfileName || currentProfiles[idx].name || "";
                 saveProfilesAndSyncHistory();
               }
             }
+
+            const didSaveContact = upsertSavedContact(
+              {
+                ...contactInfo,
+                linkedinId: contactInfo.linkedinId || res.profileId,
+                name: contactInfo.name || matchedProfileName
+              },
+              matchedProfileName
+            );
 
             updateCapAndNoteUI();
             updateReviewerUI();
             renderProfiles(getFilteredProfiles());
             setConnectStatus(res.message || "Connection request sent with note!", "ok");
-            showToast("🤝 Connection request sent with note!");
+            showToast(
+              didSaveContact
+                ? "🤝 Request sent & contact info saved!"
+                : "🤝 Connection request sent with note!"
+            );
           } else {
             const status = res && res.status;
             if (
@@ -915,6 +1062,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="profile-id-row">
             <span class="id-chip" title="Click to copy ID">@${escapeHtml(profile.id)}</span>
           </div>
+          <div class="review-contact-row hidden"></div>
           ${profile.commentText
           ? `<div class="profile-comment-snippet" title="${escapeHtml(profile.commentText)}">💬 "${escapeHtml(profile.commentText)}"</div>`
           : ""
@@ -1015,6 +1163,13 @@ document.addEventListener("DOMContentLoaded", () => {
         e.stopPropagation();
         copyToClipboard(profile.id, `Copied ID: ${profile.id}`);
       });
+
+      const savedMatch = getSavedContactForId(profile.id);
+      renderContactChipsInto(
+        li.querySelector(".review-contact-row"),
+        profile.phoneNumber || (savedMatch && savedMatch.phoneNumber) || "",
+        profile.portfolioUrl || (savedMatch && savedMatch.portfolioUrl) || ""
+      );
 
       profilesList.appendChild(li);
     });
@@ -1300,7 +1455,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
-  const CONTENT_SCRIPT_VERSION = "2.2.7";
+  const CONTENT_SCRIPT_VERSION = "2.3.1";
 
   function ensureContentScriptInjected(tabId, callback) {
     chrome.tabs.sendMessage(tabId, { action: "PING" }, (response) => {
@@ -1355,12 +1510,17 @@ document.addEventListener("DOMContentLoaded", () => {
     const profiles = getFilteredProfiles();
     if (profiles.length === 0) return showToast("No profiles to export.");
 
-    let csvContent = "LinkedIn ID,Name,Headline,Profile URL,Viewed,Connection Status,Extracted At\n";
+    let csvContent = "LinkedIn ID,Name,Headline,Phone Number,Portfolio URL,Profile URL,Viewed,Connection Status,Extracted At\n";
     profiles.forEach((p) => {
+      const savedMatch = getSavedContactForId(p.id);
+      const phone = p.phoneNumber || (savedMatch && savedMatch.phoneNumber) || "";
+      const portfolio = p.portfolioUrl || (savedMatch && savedMatch.portfolioUrl) || "";
       const row = [
         `"${escapeCsv(p.id)}"`,
         `"${escapeCsv(p.name)}"`,
         `"${escapeCsv(p.headline)}"`,
+        `"${escapeCsv(phone)}"`,
+        `"${escapeCsv(portfolio)}"`,
         `"${escapeCsv(p.profileUrl)}"`,
         `"${p.viewed ? "Yes" : "No"}"`,
         `"${escapeCsv(p.connectionStatus || "")}"`,
@@ -1403,6 +1563,179 @@ document.addEventListener("DOMContentLoaded", () => {
       );
     }
   });
+
+  // ==========================================
+  // SAVED CONTACTS VIEW (NUMBER / PORTFOLIO / LINKEDIN ID)
+  // ==========================================
+  function getFilteredSavedContacts() {
+    const q = contactsSearchFilter ? contactsSearchFilter.value.toLowerCase().trim() : "";
+    if (!q) return savedContacts;
+    return savedContacts.filter(
+      (c) =>
+        (c.linkedinId && c.linkedinId.toLowerCase().includes(q)) ||
+        (c.name && c.name.toLowerCase().includes(q)) ||
+        (c.phoneNumber && c.phoneNumber.toLowerCase().includes(q)) ||
+        (c.portfolioUrl && c.portfolioUrl.toLowerCase().includes(q))
+    );
+  }
+
+  function renderSavedContacts() {
+    if (tabContactsCount) {
+      tabContactsCount.textContent = savedContacts.length;
+    }
+    if (!contactsList || !contactsBadgeCount || !contactsEmpty) return;
+
+    const list = getFilteredSavedContacts();
+    contactsBadgeCount.textContent = `${list.length} saved`;
+
+    if (list.length === 0) {
+      contactsEmpty.classList.remove("hidden");
+      contactsList.innerHTML = "";
+      return;
+    }
+
+    contactsEmpty.classList.add("hidden");
+    contactsList.innerHTML = "";
+
+    list.forEach((contact) => {
+      const li = document.createElement("li");
+      li.className = "contact-card";
+
+      const formattedDate = contact.savedAt
+        ? new Date(contact.savedAt).toLocaleString()
+        : "";
+
+      li.innerHTML = `
+        <div class="contact-card-header">
+          <div class="contact-card-title">
+            <span class="contact-card-name" title="${escapeHtml(contact.name || contact.linkedinId)}">${escapeHtml(contact.name || contact.linkedinId)}</span>
+            <span class="id-chip" title="Click to copy LinkedIn ID">@${escapeHtml(contact.linkedinId)}</span>
+          </div>
+          <div class="contact-card-actions">
+            <button class="tool-btn btn-open-contact-profile" title="Open LinkedIn profile">🌐</button>
+            <button class="tool-btn tool-btn-danger btn-del-contact" title="Delete saved contact">✕</button>
+          </div>
+        </div>
+        ${contact.phoneNumber
+          ? `<div class="contact-detail-row">
+                <span>📞</span>
+                <span class="contact-detail-value" title="${escapeHtml(contact.phoneNumber)}">${escapeHtml(contact.phoneNumber)}</span>
+                <button class="btn-text btn-copy-phone" title="Copy phone number">Copy</button>
+              </div>`
+          : ""
+        }
+        ${contact.portfolioUrl
+          ? `<div class="contact-detail-row">
+                <span>🌐</span>
+                <a class="contact-detail-value contact-detail-link" href="${escapeHtml(contact.portfolioUrl.split(",")[0].trim())}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(contact.portfolioUrl)}">${escapeHtml(contact.portfolioUrl)}</a>
+                <button class="btn-text btn-copy-portfolio" title="Copy portfolio URL">Copy</button>
+              </div>`
+          : ""
+        }
+        ${formattedDate ? `<div class="contact-card-meta">Saved ${escapeHtml(formattedDate)}</div>` : ""}
+      `;
+
+      li.querySelector(".id-chip").addEventListener("click", () => {
+        copyToClipboard(contact.linkedinId, `Copied ID: ${contact.linkedinId}`);
+      });
+
+      li.querySelector(".btn-open-contact-profile").addEventListener("click", () => {
+        openInCurrentTab(contact.profileUrl || `https://www.linkedin.com/in/${contact.linkedinId}/`);
+      });
+
+      li.querySelector(".btn-del-contact").addEventListener("click", () => {
+        const targetId = (contact.linkedinId || "").toLowerCase();
+        savedContacts = savedContacts.filter(
+          (c) => !(c && c.linkedinId && c.linkedinId.toLowerCase() === targetId)
+        );
+        chrome.storage.local.set({ savedContacts: savedContacts }, () => {
+          renderSavedContacts();
+          updateReviewerUI();
+          renderProfiles(getFilteredProfiles());
+          showToast("Contact removed.");
+        });
+      });
+
+      const copyPhoneBtn = li.querySelector(".btn-copy-phone");
+      if (copyPhoneBtn) {
+        copyPhoneBtn.addEventListener("click", () => {
+          copyToClipboard(contact.phoneNumber, `Copied phone: ${contact.phoneNumber}`);
+        });
+      }
+
+      const copyPortBtn = li.querySelector(".btn-copy-portfolio");
+      if (copyPortBtn) {
+        copyPortBtn.addEventListener("click", () => {
+          copyToClipboard(contact.portfolioUrl, `Copied portfolio: ${contact.portfolioUrl}`);
+        });
+      }
+
+      contactsList.appendChild(li);
+    });
+  }
+
+  if (contactsSearchFilter) {
+    contactsSearchFilter.addEventListener("input", renderSavedContacts);
+  }
+
+  if (btnCopyContacts) {
+    btnCopyContacts.addEventListener("click", () => {
+      const list = getFilteredSavedContacts();
+      if (list.length === 0) return showToast("No saved contacts to copy.");
+      const text = list
+        .map((c) => `${c.linkedinId}\t${c.phoneNumber || "-"}\t${c.portfolioUrl || "-"}`)
+        .join("\n");
+      copyToClipboard(text, `Copied ${list.length} saved contact(s)!`);
+    });
+  }
+
+  if (btnExportContactsCsv) {
+    btnExportContactsCsv.addEventListener("click", () => {
+      const list = getFilteredSavedContacts();
+      if (list.length === 0) return showToast("No saved contacts to export.");
+      let csvContent = "LinkedIn ID,Name,Phone Number,Portfolio URL,Profile URL,Saved At\n";
+      list.forEach((c) => {
+        const row = [
+          `"${escapeCsv(c.linkedinId)}"`,
+          `"${escapeCsv(c.name)}"`,
+          `"${escapeCsv(c.phoneNumber)}"`,
+          `"${escapeCsv(c.portfolioUrl)}"`,
+          `"${escapeCsv(c.profileUrl)}"`,
+          `"${escapeCsv(c.savedAt)}"`
+        ];
+        csvContent += row.join(",") + "\n";
+      });
+      downloadBlob(csvContent, "text/csv;charset=utf-8;", `linkedin_contacts_${Date.now()}.csv`);
+      showToast("Contacts CSV downloaded!");
+    });
+  }
+
+  if (btnExportContactsJson) {
+    btnExportContactsJson.addEventListener("click", () => {
+      const list = getFilteredSavedContacts();
+      if (list.length === 0) return showToast("No saved contacts to export.");
+      downloadBlob(
+        JSON.stringify(list, null, 2),
+        "application/json;charset=utf-8;",
+        `linkedin_contacts_${Date.now()}.json`
+      );
+      showToast("Contacts JSON downloaded!");
+    });
+  }
+
+  if (btnClearContacts) {
+    btnClearContacts.addEventListener("click", () => {
+      if (confirm("Clear all saved contacts?")) {
+        savedContacts = [];
+        chrome.storage.local.set({ savedContacts: [] }, () => {
+          renderSavedContacts();
+          updateReviewerUI();
+          renderProfiles(getFilteredProfiles());
+          showToast("Saved contacts cleared.");
+        });
+      }
+    });
+  }
 
   // ==========================================
   // HISTORY SESSIONS VIEW
