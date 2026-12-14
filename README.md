@@ -42,3 +42,28 @@ A modern Chrome Extension (Manifest V3) that extracts LinkedIn Profile IDs from 
 3. Click the **Reload (🔄)** button on the extension card.
 4. Pin the extension icon to your Chrome toolbar.
 5. Click the extension icon to open the **Side Panel**!
+
+
+Updates::
+
+add floting request button and contact info button
+
+in All section have contact info button 
+
+system theme for this 
+
+all step have out line 
+
+typing animation in inbox
+
+add timer like after open 50 profile lock for 1.5 hr for open profile not send request.
+
+first open contact info after that send request.
+
+auto profile open and match my requirement then send connecction request.
+(this is only use for serch ids)
+
+In all section make selected is light blue 
+
+if i open another profile it not sending request
+
