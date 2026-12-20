@@ -22,6 +22,8 @@ chrome.runtime.onInstalled.addListener(() => {
       "requestsSentCount",
       "openCap",
       "profilesOpenedCount",
+      "openLockMinutes",
+      "openLockUntil",
       "customConnectNote",
       "savedContacts"
     ],
@@ -31,10 +33,16 @@ chrome.runtime.onInstalled.addListener(() => {
       if (!result.history) defaults.history = [];
       if (!result.savedContacts) defaults.savedContacts = [];
       if (typeof result.activeReviewIndex !== "number") defaults.activeReviewIndex = 0;
-      if (typeof result.requestCap !== "number") defaults.requestCap = 20;
+      if (typeof result.requestCap !== "number") defaults.requestCap = 50;
       if (typeof result.requestsSentCount !== "number") defaults.requestsSentCount = 0;
-      if (typeof result.openCap !== "number") defaults.openCap = 0;
+      if (typeof result.openCap !== "number") defaults.openCap = 50;
       if (typeof result.profilesOpenedCount !== "number") defaults.profilesOpenedCount = 0;
+      if (typeof result.openLockMinutes !== "number") {
+        defaults.openLockMinutes = 90;
+        if (result.openCap === 0) defaults.openCap = 50;
+        if (result.requestCap === 20) defaults.requestCap = 50;
+      }
+      if (typeof result.openLockUntil !== "number") defaults.openLockUntil = 0;
       if (typeof result.customConnectNote !== "string") {
         defaults.customConnectNote =
           "Hi {name}, I came across your comment on LinkedIn and would love to connect!";

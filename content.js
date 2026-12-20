@@ -683,7 +683,7 @@
     if (
       closestDeep(
         el,
-        "header#global-nav, nav, footer, aside, .scaffold-layout__aside, #msg-overlay, .msg-overlay-list-bubble, section[aria-label*='More profiles' i], section[aria-label*='People also viewed' i], section[aria-label*='People you may know' i]"
+        "#lic-floating-request-root, header#global-nav, nav, footer, aside, .scaffold-layout__aside, #msg-overlay, .msg-overlay-list-bubble, section[aria-label*='More profiles' i], section[aria-label*='People also viewed' i], section[aria-label*='People you may know' i]"
       )
     ) {
       return true;
@@ -1012,7 +1012,7 @@
     inputEl.focus();
     await sleep(1000);
 
-    // 2. Write the message using browser insertText first, then native prototype setter if needed
+    // 2. Animated typing into the note/message box
     const isTextArea = inputEl.tagName === "TEXTAREA" || inputEl.tagName === "INPUT";
     try {
       inputEl.focus();
@@ -1027,7 +1027,15 @@
           sel.addRange(range);
         }
       }
-      doc.execCommand("insertText", false, value);
+      doc.execCommand("delete", false);
+
+      const stepSize = value.length > 140 ? 3 : value.length > 60 ? 2 : 1;
+      const delayMs = value.length > 140 ? 12 : 18;
+      for (let i = 0; i < value.length; i += stepSize) {
+        const chunk = value.slice(i, i + stepSize);
+        doc.execCommand("insertText", false, chunk);
+        await sleep(delayMs);
+      }
     } catch (e) { }
 
     const currentVal = isTextArea
@@ -1146,7 +1154,7 @@
     return scrolled;
   }
 
-  async function sendConnectionRequestOnProfile(noteTemplate) {
+  async function sendConnectionRequestOnProfile(noteTemplate, withNote = true) {
     console.log("[LinkedIn Extractor v2.2.5] sendConnectionRequestOnProfile started.");
     const profileId = extractIdFromUrl(window.location.href);
     if (!profileId || !/\/in\//i.test(window.location.pathname)) {
@@ -1179,20 +1187,23 @@
     const firstName = (fullName.split(/\s+/)[0] || profileId || "there").trim();
 
     const rawTemplate = (noteTemplate || "").trim();
-    if (!rawTemplate) {
+    if (withNote && !rawTemplate) {
       return {
         success: false,
         status: "empty_note",
         profileId,
-        message: "Custom note is empty. All connection requests must include a note."
+        message: "Custom note is empty. Switch to Without Note or write a note in Settings."
       };
     }
 
-    const finalNote = rawTemplate
-      .replace(/\{\{?\s*(?:name|firstName)\s*\}?\}/gi, firstName)
-      .trim();
+    const finalNote = withNote
+      ? rawTemplate
+          .replace(/\{\{?\s*fullName\s*\}?\}/gi, fullName)
+          .replace(/\{\{?\s*(?:name|firstName)\s*\}?\}/gi, firstName)
+          .trim()
+      : "";
 
-    if (!finalNote) {
+    if (withNote && !finalNote) {
       return {
         success: false,
         status: "empty_note",
@@ -1267,11 +1278,15 @@
         const beforeVisibleItems = new Set(
           queryAllDeep(document, itemSelector).filter((el) => isElementVisible(el))
         );
+        const beforeBodyChildren = new Set(
+          document.body ? Array.from(document.body.children) : []
+        );
 
-        moreBtn.scrollIntoView({ behavior: "smooth", block: "center" });
-        await sleep(1000);
+        moreBtn.scrollIntoView({ behavior: "instant", block: "center" });
+        await sleep(300);
+        moreBtn.focus();
         moreBtn.click();
-        await sleep(1000);
+        await sleep(900);
 
         const collectOpenedMenuItems = () => {
           const dropdownScope = [];
@@ -1295,9 +1310,22 @@
           dropdownScope.push(
             ...queryAllDeep(
               document,
-              ".artdeco-dropdown__content--is-open, .artdeco-dropdown__content[aria-hidden='false'], [role='menu'], [role='listbox'], [role='dialog'], .pvs-overflow-actions-dropdown__content, [data-test-overflow-menu], [data-popover-content], [popover], div[class*='popover'], div[class*='dropdown__content']"
+              ".artdeco-dropdown__content--is-open, .artdeco-dropdown__content[aria-hidden='false'], [role='menu'], [role='listbox'], [role='dialog'], .pvs-overflow-actions-dropdown__content, [data-test-overflow-menu], [data-popover-content], [data-radix-popper-content-wrapper], [data-floating-ui-portal], [popover], div[class*='popover'], div[class*='dropdown__content']"
             )
           );
+
+          // Also include any new portal containers appended directly to document.body
+          if (document.body) {
+            Array.from(document.body.children).forEach((child) => {
+              if (
+                !beforeBodyChildren.has(child) &&
+                child.id !== "lic-floating-request-root" &&
+                isElementVisible(child)
+              ) {
+                dropdownScope.push(child);
+              }
+            });
+          }
 
           const uniqueMenus = Array.from(new Set(dropdownScope)).filter((m) => isElementVisible(m));
           const menuItems = [];
@@ -1324,14 +1352,49 @@
 
         let visibleItems = collectOpenedMenuItems();
 
-        // Fallback if simple .click() didn't open a pointerdown-driven popover
+        // Fallback 1: Dispatch real PointerEvent + MouseEvent sequence for Radix/React-Aria/SDUI triggers
         if (visibleItems.length === 0) {
-          ["pointerdown", "mousedown", "pointerup", "mouseup"].forEach((evtType) => {
+          const rect = moreBtn.getBoundingClientRect();
+          const cx = rect.left + rect.width / 2;
+          const cy = rect.top + rect.height / 2;
+          try {
+            moreBtn.dispatchEvent(
+              new PointerEvent("pointerdown", {
+                bubbles: true, cancelable: true, view: window,
+                pointerId: 1, pointerType: "mouse", isPrimary: true,
+                clientX: cx, clientY: cy
+              })
+            );
+          } catch (e) { }
+          ["mousedown", "pointerup", "mouseup", "click"].forEach((evtType) => {
             try {
-              moreBtn.dispatchEvent(new MouseEvent(evtType, { bubbles: true, cancelable: true, view: window }));
+              const Ctor = evtType.startsWith("pointer") && typeof PointerEvent === "function"
+                ? PointerEvent
+                : MouseEvent;
+              moreBtn.dispatchEvent(
+                new Ctor(evtType, {
+                  bubbles: true, cancelable: true, view: window,
+                  clientX: cx, clientY: cy
+                })
+              );
             } catch (e) { }
           });
-          await sleep(1000);
+          await sleep(900);
+          visibleItems = collectOpenedMenuItems();
+        }
+
+        // Fallback 2: Keyboard Enter on focused More button
+        if (visibleItems.length === 0) {
+          try {
+            moreBtn.focus();
+            moreBtn.dispatchEvent(
+              new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true })
+            );
+            moreBtn.dispatchEvent(
+              new KeyboardEvent("keyup", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true })
+            );
+          } catch (e) { }
+          await sleep(900);
           visibleItems = collectOpenedMenuItems();
         }
 
@@ -1455,87 +1518,90 @@
       };
     }
 
-    // Ensure "Add a note" textarea is open (ALWAYS send with note)
-    let textarea = findVisibleTextarea(modal);
-    if (!textarea) {
-      const modalButtons = queryAllDeep(modal, "button, a, [role='button']").filter((b) =>
-        isElementVisible(b)
-      );
-      const addNoteBtn = modalButtons.find((b) => {
-        const { text, aria } = getActionTextAndAria(b);
-        return (
-          aria === "add a note" ||
-          text === "add a note" ||
-          text.includes("add a note") ||
-          text.includes("add note") ||
-          text.includes("with note") ||
-          aria.includes("add a note")
+    if (withNote) {
+      // Ensure "Add a note" textarea is open
+      let textarea = findVisibleTextarea(modal);
+      if (!textarea) {
+        const modalButtons = queryAllDeep(modal, "button, a, [role='button']").filter((b) =>
+          isElementVisible(b)
         );
-      });
+        const addNoteBtn = modalButtons.find((b) => {
+          const { text, aria } = getActionTextAndAria(b);
+          return (
+            aria === "add a note" ||
+            text === "add a note" ||
+            text.includes("add a note") ||
+            text.includes("add note") ||
+            text.includes("with note") ||
+            aria.includes("add a note")
+          );
+        });
 
-      if (!addNoteBtn || !isElementEnabled(addNoteBtn)) {
+        if (!addNoteBtn || !isElementEnabled(addNoteBtn)) {
+          dismissModal(modal);
+          return {
+            success: false,
+            status: "note_unavailable",
+            profileId,
+            profileName: fullName,
+            message: "'Add a note' option is unavailable; request was NOT sent."
+          };
+        }
+
+        await sleep(1000);
+        addNoteBtn.click();
+
+        for (let i = 0; i < 20; i++) {
+          await sleep(150);
+          textarea = findVisibleTextarea(modal) || findVisibleTextarea(document);
+          if (textarea) {
+            modal = findVisibleModal() || modal;
+            break;
+          }
+        }
+      }
+
+      if (!textarea) {
         dismissModal(modal);
         return {
           success: false,
           status: "note_unavailable",
           profileId,
           profileName: fullName,
-          message: "'Add a note' option is unavailable; request was NOT sent."
+          message: "Note input box did not appear; request was NOT sent."
+        };
+      }
+
+      const domMaxAttr = textarea.getAttribute("maxlength");
+      const domMax = domMaxAttr ? parseInt(domMaxAttr, 10) : 300;
+      const maxAllowed = !isNaN(domMax) && domMax > 0 ? domMax : 300;
+
+      if (finalNote.length > maxAllowed) {
+        dismissModal(modal);
+        return {
+          success: false,
+          status: "note_too_long",
+          profileId,
+          profileName: fullName,
+          message: `Note (${finalNote.length} chars) exceeds LinkedIn's ${maxAllowed}-char limit. Shorten note and retry.`
         };
       }
 
       await sleep(1000);
-      addNoteBtn.click();
-
-      for (let i = 0; i < 20; i++) {
-        await sleep(150);
-        textarea = findVisibleTextarea(modal) || findVisibleTextarea(document);
-        if (textarea) {
-          modal = findVisibleModal() || modal;
-          break;
-        }
-      }
+      await clickAndWriteNote(textarea, finalNote);
     }
 
-    if (!textarea) {
-      dismissModal(modal);
-      return {
-        success: false,
-        status: "note_unavailable",
-        profileId,
-        profileName: fullName,
-        message: "Note input box did not appear; request was NOT sent."
-      };
-    }
-
-    const domMaxAttr = textarea.getAttribute("maxlength");
-    const domMax = domMaxAttr ? parseInt(domMaxAttr, 10) : 300;
-    const maxAllowed = !isNaN(domMax) && domMax > 0 ? domMax : 300;
-
-    if (finalNote.length > maxAllowed) {
-      dismissModal(modal);
-      return {
-        success: false,
-        status: "note_too_long",
-        profileId,
-        profileName: fullName,
-        message: `Note (${finalNote.length} chars) exceeds LinkedIn's ${maxAllowed}-char limit. Shorten note and retry.`
-      };
-    }
-
-    await sleep(1000);
-    await clickAndWriteNote(textarea, finalNote);
-
-    // Find "Send" button (strictly excluding "Send without a note")
+    // Find "Send" button (or "Send without a note" when withNote is false)
     const matchSendButton = (btns) =>
       btns.find((b) => {
         const { text, aria } = getActionTextAndAria(b);
-        if (
-          text.includes("without a note") ||
-          aria.includes("without a note") ||
-          text.includes("cancel") ||
-          text.includes("dismiss")
-        ) {
+        if (text.includes("cancel") || text.includes("dismiss")) {
+          return false;
+        }
+        if (!withNote && (text === "send without a note" || aria === "send without a note")) {
+          return true;
+        }
+        if (withNote && (text.includes("without a note") || aria.includes("without a note"))) {
           return false;
         }
         return (
@@ -1751,8 +1817,10 @@
 
   function isExternalPortfolioUrl(urlStr) {
     if (!urlStr || typeof urlStr !== "string") return false;
+    const raw = urlStr.trim();
+    if (!raw || /^mailto:/i.test(raw) || raw.includes("@")) return false;
     try {
-      const normalized = /^https?:\/\//i.test(urlStr) ? urlStr : `https://${urlStr}`;
+      const normalized = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
       const parsed = new URL(normalized);
       const host = parsed.hostname.toLowerCase();
       if (!host || !host.includes(".")) return false;
@@ -2074,12 +2142,783 @@
   }
 
   // ==========================================
+  // FLOATING "+" CONNECTION REQUEST BUTTON (ANIMATION ONLY)
+  // ==========================================
+  (function initFloatingRequestButton() {
+    if (typeof window.__licFloatingBtnCleanup === "function") {
+      try {
+        window.__licFloatingBtnCleanup();
+      } catch (e) { }
+    }
+
+    const HOST_ID = "lic-floating-request-root";
+    const DEFAULT_NOTE =
+      "Hi {name}, I came across your profile on LinkedIn and would love to connect!";
+
+    let hostEl = null;
+    let shadow = null;
+    let fabBtn = null;
+    let isSending = false;
+    let stateTimer = null;
+
+    const THEME_COLORS = {
+      "linkedin-dark": { bg: "#0a66c2", hover: "#004182" },
+      "linkedin-light": { bg: "#0a66c2", hover: "#004182" },
+      "midnight-blue": { bg: "#2563eb", hover: "#1d4ed8" },
+      "emerald-green": { bg: "#2d7a5e", hover: "#23604a" },
+      "royal-purple": { bg: "#5259b5", hover: "#424899" },
+      "crimson-red": { bg: "#9e3d45", hover: "#823037" },
+      "amber-gold": { bg: "#996d2f", hover: "#7d5824" },
+      "ocean-teal": { bg: "#2d7a74", hover: "#23615c" },
+      "rose-pink": { bg: "#8f475b", hover: "#733748" },
+      "slate-mint": { bg: "#0f766e", hover: "#0d5e58" }
+    };
+
+    let currentCap = 50;
+    let currentSent = 0;
+    let currentNote = DEFAULT_NOTE;
+    let currentTheme = "linkedin-dark";
+    let fabEnabled = true;
+    let fabPositionLocked = true;
+    let fabRightPx = 38;
+    let fabBottomPx = 57;
+    let fabJustDragged = false;
+    let removeDragListeners = null;
+
+    function applyFabPosition() {
+      if (!hostEl) return;
+      hostEl.style.right = `${fabRightPx}px`;
+      hostEl.style.bottom = `${fabBottomPx}px`;
+    }
+
+    function applyFabLockStyle() {
+      if (!fabBtn) return;
+      fabBtn.classList.toggle("is-unlocked", !fabPositionLocked);
+    }
+
+    function applyFabTheme(themeId) {
+      let resolved = themeId || "auto";
+      if (resolved === "auto") {
+        const prefersDark =
+          window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        resolved = prefersDark ? "linkedin-dark" : "linkedin-light";
+      }
+      currentTheme = resolved;
+      if (!hostEl) return;
+      const palette = THEME_COLORS[currentTheme] || THEME_COLORS["linkedin-dark"];
+      hostEl.style.setProperty("--lic-fab-bg", palette.bg);
+      hostEl.style.setProperty("--lic-fab-hover", palette.hover);
+    }
+
+    function isProfilePage() {
+      return (
+        /\/in\//i.test(window.location.pathname) &&
+        Boolean(extractIdFromUrl(window.location.href))
+      );
+    }
+
+    function setFabState(state) {
+      if (!fabBtn) return;
+      if (stateTimer) {
+        clearTimeout(stateTimer);
+        stateTimer = null;
+      }
+      fabBtn.classList.remove("is-sending", "is-success", "is-error", "is-warn");
+      if (state) {
+        fabBtn.classList.add(`is-${state}`);
+      }
+      if (state === "success" || state === "error" || state === "warn") {
+        stateTimer = setTimeout(() => {
+          if (fabBtn) {
+            fabBtn.classList.remove("is-success", "is-error", "is-warn");
+          }
+        }, 1800);
+      }
+    }
+
+    function syncStateFromStorage() {
+      try {
+        chrome.storage.local.get(
+          [
+            "requestCap",
+            "requestsSentCount",
+            "customConnectNote",
+            "selectedTheme",
+            "floatingBtnEnabled",
+            "fabPositionLocked",
+            "fabRightPx",
+            "fabBottomPx"
+          ],
+          (res) => {
+            if (chrome.runtime.lastError) return;
+            currentCap = Math.max(1, parseInt(res.requestCap, 10) || 50);
+            currentSent = Math.max(0, parseInt(res.requestsSentCount, 10) || 0);
+            currentNote =
+              typeof res.customConnectNote === "string"
+                ? res.customConnectNote
+                : DEFAULT_NOTE;
+            fabEnabled = res.floatingBtnEnabled !== false;
+            fabPositionLocked = res.fabPositionLocked !== false;
+            fabRightPx = Math.max(0, parseInt(res.fabRightPx, 10) || 38);
+            fabBottomPx = Math.max(0, parseInt(res.fabBottomPx, 10) || 57);
+            applyFabTheme(res.selectedTheme || "linkedin-dark");
+            applyFabPosition();
+            applyFabLockStyle();
+            refreshVisibility();
+          }
+        );
+      } catch (e) { }
+    }
+
+    function saveSuccessToStorage(res, noteText) {
+      try {
+        chrome.storage.local.get(
+          ["requestsSentCount", "savedContacts", "extractedProfiles"],
+          (data) => {
+            if (chrome.runtime.lastError) return;
+
+            const nextSent = (Math.max(0, parseInt(data.requestsSentCount, 10) || 0)) + 1;
+            const updates = { requestsSentCount: nextSent };
+
+            const contactInfo = (res && res.contactInfo) || {};
+            const profileId = (contactInfo.linkedinId || (res && res.profileId) || "").trim();
+            const phoneNumber = (contactInfo.phoneNumber || "").trim();
+            const portfolioUrl = (contactInfo.portfolioUrl || "").trim();
+
+            if (profileId && (phoneNumber || portfolioUrl)) {
+              const savedContacts = Array.isArray(data.savedContacts) ? data.savedContacts : [];
+              const idKey = profileId.toLowerCase();
+              const existing = savedContacts.find(
+                (c) => c && c.linkedinId && c.linkedinId.toLowerCase() === idKey
+              );
+              const record = {
+                linkedinId: profileId,
+                name:
+                  contactInfo.name ||
+                  (res && res.profileName) ||
+                  (existing && existing.name) ||
+                  profileId,
+                profileUrl:
+                  contactInfo.profileUrl ||
+                  (existing && existing.profileUrl) ||
+                  `https://www.linkedin.com/in/${profileId}/`,
+                phoneNumber: phoneNumber || (existing && existing.phoneNumber) || "",
+                portfolioUrl: portfolioUrl || (existing && existing.portfolioUrl) || "",
+                savedAt: new Date().toISOString()
+              };
+              const filtered = savedContacts.filter(
+                (c) => !(c && c.linkedinId && c.linkedinId.toLowerCase() === idKey)
+              );
+              filtered.unshift(record);
+              updates.savedContacts = filtered;
+            }
+
+            if (profileId && Array.isArray(data.extractedProfiles) && data.extractedProfiles.length > 0) {
+              const idx = data.extractedProfiles.findIndex(
+                (p) => p && p.id && p.id.toLowerCase() === profileId.toLowerCase()
+              );
+              if (idx !== -1) {
+                const nextProfiles = [...data.extractedProfiles];
+                nextProfiles[idx] = {
+                  ...nextProfiles[idx],
+                  connectionStatus: "sent",
+                  viewed: true,
+                  noteSent: (res && res.note) || noteText,
+                  ...(phoneNumber ? { phoneNumber } : {}),
+                  ...(portfolioUrl ? { portfolioUrl } : {})
+                };
+                updates.extractedProfiles = nextProfiles;
+              }
+            }
+
+            chrome.storage.local.set(updates);
+          }
+        );
+      } catch (e) { }
+    }
+
+    async function handleSendClick() {
+      if (fabJustDragged) {
+        fabJustDragged = false;
+        return;
+      }
+      if (isSending) return;
+
+      const latest = await new Promise((resolve) => {
+        try {
+          chrome.storage.local.get(
+            [
+              "requestCap",
+              "requestsSentCount",
+              "openLockUntil",
+              "openLockMinutes",
+              "customConnectNote",
+              "globalSendWithNote"
+            ],
+            (res) => resolve(res || {})
+          );
+        } catch (e) {
+          resolve({});
+        }
+      });
+
+      currentCap = Math.max(1, parseInt(latest.requestCap, 10) || 50);
+      currentSent = Math.max(0, parseInt(latest.requestsSentCount, 10) || 0);
+      const lockUntil = Math.max(0, parseInt(latest.openLockUntil, 10) || 0);
+      const lockMins = Math.max(0, parseInt(latest.openLockMinutes, 10) || 90);
+      const withNote = latest.globalSendWithNote !== false;
+      currentNote =
+        typeof latest.customConnectNote === "string"
+          ? latest.customConnectNote
+          : DEFAULT_NOTE;
+
+      if (lockUntil > Date.now()) {
+        setFabState("warn");
+        return;
+      }
+
+      const noteText = (currentNote || "").trim();
+      if (withNote && !noteText) {
+        setFabState("error");
+        return;
+      }
+
+      if (currentCap > 0 && currentSent >= currentCap) {
+        if (lockMins > 0) {
+          try {
+            chrome.storage.local.set({ openLockUntil: Date.now() + lockMins * 60 * 1000 });
+          } catch (e) { }
+        }
+        setFabState("warn");
+        return;
+      }
+
+      isSending = true;
+      fabBtn.disabled = true;
+      setFabState("sending");
+
+      try {
+        const res = await sendConnectionRequestOnProfile(noteText, withNote);
+        if (res && res.success) {
+          saveSuccessToStorage(res, noteText);
+          setFabState("success");
+        } else {
+          setFabState(res && res.status === "pending" ? "warn" : "error");
+        }
+      } catch (err) {
+        setFabState("error");
+      } finally {
+        isSending = false;
+        if (fabBtn) fabBtn.disabled = false;
+      }
+    }
+
+    function createWidget() {
+      if (removeDragListeners) removeDragListeners();
+      const existing = document.getElementById(HOST_ID);
+      if (existing) existing.remove();
+
+      hostEl = document.createElement("div");
+      hostEl.id = HOST_ID;
+      hostEl.style.cssText =
+        `position: fixed; right: ${fabRightPx}px; bottom: ${fabBottomPx}px; z-index: 2147483647;`;
+
+      shadow = hostEl.attachShadow({ mode: "open" });
+
+      const style = document.createElement("style");
+      style.textContent = `
+        :host {
+          all: initial;
+        }
+        .lic-fab {
+          position: relative;
+          width: 48px;
+          height: 48px;
+          border-radius: 50%;
+          border: 1px solid rgba(255, 255, 255, 0.2);
+          background: var(--lic-fab-bg, #0a66c2);
+          color: #ffffff;
+          cursor: pointer;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+          transition: background-color 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+          padding: 0;
+          outline: none;
+        }
+        .lic-fab:hover:not(:disabled) {
+          background: var(--lic-fab-hover, #004182);
+          box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
+        }
+        .lic-fab:disabled {
+          cursor: wait;
+        }
+        .lic-icon {
+          width: 22px;
+          height: 22px;
+          display: block;
+          transition: opacity 0.2s ease;
+        }
+        .lic-fab.is-sending {
+          opacity: 0.65;
+        }
+        .lic-check {
+          display: none;
+        }
+        .lic-fab.is-success {
+          background: #057642;
+          box-shadow: 0 4px 14px rgba(5, 118, 66, 0.4);
+        }
+        .lic-fab.is-success .lic-plus { display: none; }
+        .lic-fab.is-success .lic-check { display: block; }
+        .lic-fab.is-error {
+          background: #cc1016;
+          box-shadow: 0 4px 14px rgba(204, 16, 22, 0.4);
+        }
+        .lic-fab.is-warn {
+          background: #b24020;
+          box-shadow: 0 4px 14px rgba(178, 64, 32, 0.4);
+        }
+        .lic-fab.is-unlocked {
+          cursor: grab;
+          outline: 2px dashed rgba(255, 255, 255, 0.85);
+          outline-offset: 3px;
+        }
+        .lic-fab.is-unlocked:active {
+          cursor: grabbing;
+        }
+      `;
+
+      fabBtn = document.createElement("button");
+      fabBtn.type = "button";
+      fabBtn.className = "lic-fab";
+      fabBtn.setAttribute("aria-label", "Send Connection Request");
+
+      fabBtn.innerHTML = `
+        <svg class="lic-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <g class="lic-plus">
+            <line x1="12" y1="5" x2="12" y2="19"></line>
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </g>
+          <polyline class="lic-check" points="5 13 10 18 19 7"></polyline>
+        </svg>
+      `;
+
+      fabBtn.addEventListener("click", handleSendClick);
+
+      // Drag & drop only when unlocked in Settings
+      let dragging = false;
+      let moved = false;
+      let startX = 0;
+      let startY = 0;
+      let origRight = fabRightPx;
+      let origBottom = fabBottomPx;
+
+      fabBtn.addEventListener("mousedown", (e) => {
+        if (fabPositionLocked || e.button !== 0) return;
+        e.preventDefault();
+        dragging = true;
+        moved = false;
+        startX = e.clientX;
+        startY = e.clientY;
+        origRight = fabRightPx;
+        origBottom = fabBottomPx;
+      });
+
+      const onMouseMove = (e) => {
+        if (!dragging || fabPositionLocked || !hostEl) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+          moved = true;
+        }
+        const maxRight = Math.max(0, window.innerWidth - 56);
+        const maxBottom = Math.max(0, window.innerHeight - 56);
+        fabRightPx = Math.min(Math.max(0, Math.round(origRight - dx)), maxRight);
+        fabBottomPx = Math.min(Math.max(0, Math.round(origBottom - dy)), maxBottom);
+        applyFabPosition();
+      };
+
+      const onMouseUp = () => {
+        if (!dragging) return;
+        dragging = false;
+        if (moved) {
+          fabJustDragged = true;
+          setTimeout(() => { fabJustDragged = false; }, 100);
+          try {
+            chrome.storage.local.set({ fabRightPx: fabRightPx, fabBottomPx: fabBottomPx });
+          } catch (err) { }
+        }
+      };
+
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+
+      shadow.appendChild(style);
+      shadow.appendChild(fabBtn);
+      (document.body || document.documentElement).appendChild(hostEl);
+      applyFabTheme(currentTheme);
+      applyFabLockStyle();
+
+      return () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+      };
+    }
+
+    function refreshVisibility() {
+      if (fabEnabled && isProfilePage()) {
+        if (!hostEl || !document.contains(hostEl)) {
+          if (removeDragListeners) removeDragListeners();
+          removeDragListeners = createWidget();
+          syncStateFromStorage();
+        }
+      } else if (hostEl) {
+        if (removeDragListeners) {
+          removeDragListeners();
+          removeDragListeners = null;
+        }
+        hostEl.remove();
+        hostEl = null;
+        shadow = null;
+        fabBtn = null;
+      }
+    }
+
+    const storageListener = (changes, areaName) => {
+      if (areaName !== "local") return;
+      if (changes.requestCap !== undefined) {
+        currentCap = Math.max(1, parseInt(changes.requestCap.newValue, 10) || 50);
+      }
+      if (changes.requestsSentCount !== undefined) {
+        currentSent = Math.max(0, parseInt(changes.requestsSentCount.newValue, 10) || 0);
+      }
+      if (changes.customConnectNote !== undefined) {
+        currentNote =
+          typeof changes.customConnectNote.newValue === "string"
+            ? changes.customConnectNote.newValue
+            : DEFAULT_NOTE;
+      }
+      if (changes.selectedTheme !== undefined) {
+        applyFabTheme(changes.selectedTheme.newValue);
+      }
+      if (changes.floatingBtnEnabled !== undefined) {
+        fabEnabled = changes.floatingBtnEnabled.newValue !== false;
+        refreshVisibility();
+      }
+      if (changes.fabPositionLocked !== undefined) {
+        fabPositionLocked = changes.fabPositionLocked.newValue !== false;
+        applyFabLockStyle();
+      }
+      if (changes.fabRightPx !== undefined) {
+        fabRightPx = Math.max(0, parseInt(changes.fabRightPx.newValue, 10) || 38);
+        applyFabPosition();
+      }
+      if (changes.fabBottomPx !== undefined) {
+        fabBottomPx = Math.max(0, parseInt(changes.fabBottomPx.newValue, 10) || 57);
+        applyFabPosition();
+      }
+    };
+
+    try {
+      chrome.storage.onChanged.addListener(storageListener);
+    } catch (e) { }
+
+    window.addEventListener("popstate", refreshVisibility);
+    window.addEventListener("hashchange", refreshVisibility);
+    const navInterval = setInterval(refreshVisibility, 800);
+
+    syncStateFromStorage();
+    refreshVisibility();
+
+    window.__licFloatingBtnCleanup = () => {
+      clearInterval(navInterval);
+      if (stateTimer) clearTimeout(stateTimer);
+      window.removeEventListener("popstate", refreshVisibility);
+      window.removeEventListener("hashchange", refreshVisibility);
+      try {
+        chrome.storage.onChanged.removeListener(storageListener);
+      } catch (e) { }
+      if (removeDragListeners) removeDragListeners();
+      const existing = document.getElementById(HOST_ID);
+      if (existing) existing.remove();
+    };
+  })();
+
+  // ==========================================
   // EXTENSION MESSAGING LISTENER
   // ==========================================
   if (window.__licExtMsgListener) {
     try {
       chrome.runtime.onMessage.removeListener(window.__licExtMsgListener);
     } catch (e) { }
+  }
+
+  let isSearchConnecting = false;
+  let isSearchPaused = false;
+  let abortSearchConnect = false;
+
+  async function sendSearchResultsOneByOne(
+    noteTemplate,
+    runCap = 15,
+    autoNextPage = true,
+    withNote = true
+  ) {
+    if (isSearchConnecting) {
+      return { success: false, message: "Already sending requests on this search page." };
+    }
+    const rawTemplate = (noteTemplate || "").trim();
+    if (withNote && !rawTemplate) {
+      return { success: false, message: "Custom note is required before sending." };
+    }
+
+    isSearchConnecting = true;
+    isSearchPaused = false;
+    abortSearchConnect = false;
+    const maxRunCap = Math.max(1, parseInt(runCap, 10) || 15);
+    const randBetween = (min, max) => min + Math.floor(Math.random() * (max - min + 1));
+
+    let sentInRun = 0;
+    let skippedInRun = 0;
+    let pageNum = 1;
+
+    while (!abortSearchConnect && sentInRun < maxRunCap) {
+      const mainRoot = document.querySelector("main") || document.body;
+      const allBtns = queryAllDeep(mainRoot, "button, a, [role='button']").filter(
+        (el) => !isExcludedContainer(el) && isElementVisible(el) && isElementEnabled(el)
+      );
+      const connectBtns = allBtns.filter((el) => isConnectMatch(getActionTextAndAria(el)));
+
+      // Count visible result cards on this page that don't have a Connect button (Follow/Pending/Message)
+      const resultCards = queryAllDeep(
+        mainRoot,
+        "li, div[class*='entity-result'], div[data-view-name*='search-entity']"
+      ).filter((card) => {
+        if (isExcludedContainer(card) || !isElementVisible(card)) return false;
+        const hasProfile = queryAllDeep(card, "a[href*='/in/']").length > 0;
+        if (!hasProfile) return false;
+        const hasConnect = queryAllDeep(card, "button, a, [role='button']").some(
+          (el) => isElementVisible(el) && isElementEnabled(el) && isConnectMatch(getActionTextAndAria(el))
+        );
+        return !hasConnect;
+      });
+      skippedInRun += resultCards.length;
+
+      if (connectBtns.length === 0 && pageNum === 1) {
+        try {
+          chrome.runtime.sendMessage({
+            action: "SEARCH_CONNECT_PROGRESS",
+            done: true,
+            sentInRun: 0,
+            skippedInRun,
+            totalFound: 0
+          });
+        } catch (e) { }
+        isSearchConnecting = false;
+        return { success: false, sentCount: 0, skippedCount: skippedInRun, message: "No Connect buttons found on this search page." };
+      }
+
+      for (let i = 0; i < connectBtns.length; i++) {
+        while (isSearchPaused && !abortSearchConnect) {
+          await sleep(250);
+        }
+        if (abortSearchConnect || sentInRun >= maxRunCap || !autoNextPage) break;
+
+        const state = await new Promise((resolve) => {
+          try {
+            chrome.storage.local.get(
+              ["requestCap", "requestsSentCount", "openLockUntil", "openLockMinutes"],
+              (res) => resolve(res || {})
+            );
+          } catch (e) {
+            resolve({});
+          }
+        });
+
+        const cap = Math.max(1, parseInt(state.requestCap, 10) || 50);
+        const sent = Math.max(0, parseInt(state.requestsSentCount, 10) || 0);
+        const lockUntil = Math.max(0, parseInt(state.openLockUntil, 10) || 0);
+        const lockMins = Math.max(0, parseInt(state.openLockMinutes, 10) || 90);
+
+        if (lockUntil > Date.now() || (cap > 0 && sent >= cap)) {
+          if (lockUntil <= Date.now() && lockMins > 0) {
+            try {
+              chrome.storage.local.set({ openLockUntil: Date.now() + lockMins * 60 * 1000 });
+            } catch (e) { }
+          }
+          try {
+            chrome.runtime.sendMessage({
+              action: "SEARCH_CONNECT_PROGRESS",
+              done: true,
+              stoppedByCap: true,
+              sentInRun,
+              skippedInRun,
+              totalFound: connectBtns.length,
+              message: `Reached limit (${sent}/${cap}). Locked for ${lockMins} min.`
+            });
+          } catch (e) { }
+          isSearchConnecting = false;
+          return { success: sentInRun > 0, sentCount: sentInRun, stoppedByCap: true };
+        }
+
+        const btn = connectBtns[i];
+        if (!document.contains(btn) || !isElementVisible(btn)) continue;
+
+        const card = closestDeep(
+          btn,
+          "li, div[class*='entity-result'], div[data-view-name*='search-entity']"
+        );
+        let personName = "there";
+        if (card) {
+          const profileLink = queryAllDeep(card, "a[href*='/in/']").find((a) => {
+            const txt = (a.innerText || "").replace(/\s+/g, " ").trim();
+            return txt.length > 1 && txt.length < 70;
+          });
+          if (profileLink) {
+            const cleanName = (profileLink.innerText || "")
+              .replace(/View\s+.+?profile/i, "")
+              .replace(/•.*$/, "")
+              .replace(/\s+/g, " ")
+              .trim();
+            if (cleanName) personName = cleanName.split(/\s+/)[0];
+          }
+        }
+
+        const finalNote = rawTemplate.replace(/\{\{?\s*(?:name|firstName)\s*\}?\}/gi, personName).trim();
+
+        // 5-6 sec total human pacing to send request
+        btn.scrollIntoView({ behavior: "smooth", block: "center" });
+        await sleep(randBetween(1200, 1600));
+        btn.click();
+
+        let modal = null;
+        for (let t = 0; t < 16; t++) {
+          await sleep(250);
+          modal = findVisibleModal();
+          if (modal) break;
+        }
+
+        if (!modal) {
+          skippedInRun++;
+          continue;
+        }
+
+        if (withNote) {
+          const addNoteBtn = queryAllDeep(modal, "button, a, [role='button']").find((el) => {
+            if (!isElementVisible(el)) return false;
+            const { text, aria } = getActionTextAndAria(el);
+            return text.includes("add a note") || aria.includes("add a note");
+          });
+
+          if (addNoteBtn) {
+            await sleep(randBetween(600, 900));
+            addNoteBtn.click();
+            await sleep(700);
+          }
+
+          const textarea = findVisibleTextarea(modal) || findVisibleTextarea(document);
+          if (textarea) {
+            await clickAndWriteNote(textarea, finalNote);
+          }
+        }
+
+        const sendBtn = queryAllDeep(modal, "button, [role='button']").find((el) => {
+          if (!isElementVisible(el) || !isElementEnabled(el)) return false;
+          const { text, aria } = getActionTextAndAria(el);
+          if (!withNote && (text === "send without a note" || aria === "send without a note")) {
+            return true;
+          }
+          return text === "send" || text === "send invitation" || aria === "send invitation";
+        });
+
+        if (sendBtn) {
+          await sleep(randBetween(1600, 2300));
+          sendBtn.click();
+          sentInRun++;
+          const nextSent = sent + 1;
+          const updates = { requestsSentCount: nextSent };
+          if (cap > 0 && nextSent >= cap && lockMins > 0) {
+            updates.openLockUntil = Date.now() + lockMins * 60 * 1000;
+          }
+          try {
+            chrome.storage.local.set(updates);
+          } catch (e) { }
+
+          try {
+            chrome.runtime.sendMessage({
+              action: "SEARCH_CONNECT_PROGRESS",
+              done: false,
+              sentInRun,
+              skippedInRun,
+              currentIndex: i + 1,
+              totalFound: connectBtns.length,
+              personName: `${personName} (p.${pageNum})`
+            });
+          } catch (e) { }
+        } else {
+          skippedInRun++;
+          dismissModal(modal);
+        }
+
+        // 2-3 sec cooldown after request sent
+        await sleep(randBetween(2000, 3000));
+      }
+
+      if (abortSearchConnect || sentInRun >= maxRunCap || !autoNextPage) break;
+
+      // Auto-jump to Next search page
+      window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" });
+      await sleep(1200);
+
+      const nextPageBtn = queryAllDeep(
+        document,
+        "button[aria-label='Next' i], button.artdeco-pagination__button--next, [data-testid='pagination-controls-next-button-visible'], button"
+      ).find((el) => {
+        if (!isElementVisible(el) || !isElementEnabled(el)) return false;
+        const { text, aria } = getActionTextAndAria(el);
+        return (
+          aria === "next" ||
+          text === "next" ||
+          el.classList.contains("artdeco-pagination__button--next") ||
+          el.getAttribute("data-testid") === "pagination-controls-next-button-visible"
+        );
+      });
+
+      if (!nextPageBtn) break;
+
+      pageNum++;
+      try {
+        chrome.runtime.sendMessage({
+          action: "SEARCH_CONNECT_PROGRESS",
+          done: false,
+          sentInRun,
+          currentIndex: sentInRun,
+          totalFound: maxRunCap,
+          personName: `Jumping to page ${pageNum}...`
+        });
+      } catch (e) { }
+
+      nextPageBtn.scrollIntoView({ behavior: "smooth", block: "center" });
+      await sleep(800);
+      nextPageBtn.click();
+      await sleep(4000);
+      window.scrollTo({ top: 0, behavior: "instant" });
+      await sleep(800);
+    }
+
+    isSearchConnecting = false;
+    try {
+      chrome.runtime.sendMessage({
+        action: "SEARCH_CONNECT_PROGRESS",
+        done: true,
+        aborted: abortSearchConnect,
+        sentInRun,
+        skippedInRun,
+        totalFound: sentInRun
+      });
+    } catch (e) { }
+    return { success: true, sentCount: sentInRun, skippedCount: skippedInRun };
   }
 
   window.__licExtMsgListener = (request, sender, sendResponse) => {
@@ -2091,13 +2930,31 @@
       abortExtraction = true;
       isExtracting = false;
       sendResponse({ status: "extraction_stopping" });
+    } else if (request.action === "SEND_SEARCH_RESULTS_ONE_BY_ONE") {
+      sendSearchResultsOneByOne(
+        request.note,
+        request.runCap || 15,
+        request.autoNextPage !== false,
+        request.withNote !== false
+      ).then((res) => sendResponse(res));
+      return true;
+    } else if (request.action === "PAUSE_SEARCH_CONNECT") {
+      isSearchPaused = true;
+      sendResponse({ status: "paused" });
+    } else if (request.action === "RESUME_SEARCH_CONNECT") {
+      isSearchPaused = false;
+      sendResponse({ status: "resumed" });
+    } else if (request.action === "STOP_SEARCH_CONNECT") {
+      abortSearchConnect = true;
+      isSearchPaused = false;
+      sendResponse({ status: "stopping" });
     } else if (request.action === "QUICK_EXTRACT") {
       runQuickExtract(request.maxLimit || 1000).then((profiles) => {
         sendResponse({ profiles: profiles, count: profiles.length });
       });
       return true;
     } else if (request.action === "SEND_CONNECTION_REQUEST") {
-      sendConnectionRequestOnProfile(request.note)
+      sendConnectionRequestOnProfile(request.note, request.withNote !== false)
         .then((res) => sendResponse(res))
         .catch((err) =>
           sendResponse({
@@ -2107,6 +2964,37 @@
           })
         );
       return true;
+    } else if (request.action === "EXTRACT_SEARCH_PROFILES") {
+      const seen = new Set();
+      const results = [];
+      const mainRoot = document.querySelector("main") || document.body;
+      const anchors = mainRoot.querySelectorAll("a[href*='/in/']");
+      anchors.forEach((a) => {
+        if (isExcludedContainer(a)) return;
+        const id = extractIdFromUrl(a.getAttribute("href") || "");
+        if (!id || seen.has(id.toLowerCase())) return;
+        const rawText = (a.innerText || "").replace(/\s+/g, " ").trim();
+        if (!rawText || rawText.length > 90) return;
+        const name = rawText.replace(/View\s+.+?profile/i, "").trim() || id;
+        const card = a.closest("li, div[class*='entity-result'], div[data-view-name*='search-entity']");
+        let headline = "";
+        if (card) {
+          const sub = card.querySelector(
+            ".entity-result__primary-subtitle, div[class*='primary-subtitle'], p[class*='subtitle']"
+          );
+          if (sub) headline = (sub.innerText || "").replace(/\s+/g, " ").trim();
+        }
+        seen.add(id.toLowerCase());
+        results.push({
+          id,
+          name,
+          headline,
+          profileUrl: cleanProfileUrl(id),
+          viewed: false,
+          connectionStatus: ""
+        });
+      });
+      sendResponse({ profiles: results, count: results.length });
     } else if (request.action === "PING") {
       sendResponse({ status: "pong", version: "2.3.1", url: window.location.href });
     }

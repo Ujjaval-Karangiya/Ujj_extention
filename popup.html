@@ -12,19 +12,23 @@
   <div class="app-container">
     <!-- Header -->
     <header class="header">
-      <div class="header-brand">
-        <img src="icon32.png" alt="Logo" class="logo">
-        <div>
+      <div class="header-top-row">
+        <div class="header-brand">
+          <img src="icon32.png" alt="Logo" class="logo">
           <h1 class="title">LinkedIn Extractor</h1>
-          <p class="subtitle">Side Panel • 1-by-1 ID Reviewer</p>
+        </div>
+        <div class="header-top-actions">
+          <span id="header-limits-pill" class="header-limits-pill" title="Requests sent / Profiles opened">0/50 • 0/50</span>
+          <button id="tab-history-btn" class="header-settings-btn" title="Saved Sessions History">🕒</button>
+          <button id="tab-settings-btn" class="header-settings-btn" title="Settings &amp; Customisation">⚙️</button>
         </div>
       </div>
       <div class="header-nav">
-        <button id="tab-extract-btn" class="nav-tab active">Profiles</button>
-        <button id="tab-list-btn" class="nav-tab">All <span id="tab-list-count" class="nav-tab-badge">0</span></button>
-        <button id="tab-contacts-btn" class="nav-tab">Saved <span id="tab-contacts-count"
+        <button id="tab-extract-btn" class="nav-tab active"><span class="nav-tab-emoji">👤</span><span>Profiles</span></button>
+        <button id="tab-list-btn" class="nav-tab"><span class="nav-tab-emoji">📋</span><span>All</span><span id="tab-list-count" class="nav-tab-badge">0</span></button>
+        <button id="tab-contacts-btn" class="nav-tab"><span class="nav-tab-emoji">📇</span><span>Saved</span><span id="tab-contacts-count"
             class="nav-tab-badge">0</span></button>
-        <button id="tab-history-btn" class="nav-tab">History</button>
+        <button id="tab-search-btn" class="nav-tab"><span class="nav-tab-emoji">🔍</span><span>Search</span></button>
       </div>
     </header>
 
@@ -70,6 +74,7 @@
               20</span>
           </div>
           <div id="review-connect-status" class="review-connect-status hidden"></div>
+          <div id="review-open-lock-banner" class="open-lock-banner hidden"></div>
         </div>
 
 
@@ -142,47 +147,6 @@
           </div>
         </div>
 
-
-        <!-- CONNECTION CAP & CUSTOM NOTE SECTION -->
-
-        <div id="connect-settings-card" class="card connect-settings-card">
-          <div class="connect-settings-header">
-            <span class="field-label connect-section-title">🤝 Connection Cap &amp; Custom Note</span>
-            <button id="btn-reset-caps" class="btn-text" title="Reset sent &amp; opened counters">↺ Reset</button>
-          </div>
-
-          <div class="limits-control-grid connect-caps-grid">
-            <div class="limit-setting-col">
-              <label for="input-request-cap" class="setting-mini-label">🎯 Request Cap</label>
-              <div class="cap-input-row">
-                <input type="number" id="input-request-cap" class="input-cap" min="1" max="500" value="20" />
-                <span id="sent-counter-label" class="cap-counter-chip">Sent: 0/20</span>
-              </div>
-            </div>
-
-            <div class="limit-setting-col">
-              <label for="input-open-cap" class="setting-mini-label">🌐 Open Cap (0 = ∞)</label>
-              <div class="cap-input-row">
-                <input type="number" id="input-open-cap" class="input-cap" min="0" max="1000" value="0" />
-                <span id="open-counter-label" class="cap-counter-chip">Open: 0/∞</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="custom-note-section">
-            <div class="note-label-row">
-              <label for="custom-connect-note" class="setting-mini-label">✍️ Customise Note (Always Required)</label>
-              <span id="note-char-count" class="note-char-count">0 / 300</span>
-            </div>
-            <textarea id="custom-connect-note" class="custom-note-textarea" rows="3" maxlength="300"
-              placeholder="Hi {name}, I saw your comment on LinkedIn and would love to connect!"></textarea>
-            <div class="note-helper-row">
-              <button type="button" id="btn-insert-name-token" class="btn-text note-token-btn"
-                title="Insert recipient's first name placeholder">+ {name}</button>
-              <span class="note-hint">Every connection request is sent with this note.</span>
-            </div>
-          </div>
-        </div>
 
         <!-- Status & Progress Indicator -->
         <div id="status-card" class="status-card hidden">
@@ -277,7 +241,532 @@
           <ul id="history-list" class="history-list"></ul>
         </div>
       </section>
+
+      <!-- 5. LINKEDIN SEARCH BUILDER VIEW -->
+      <section id="search-view" class="tab-content">
+        <!-- Slider Header with Arrows & Dots -->
+        <div class="search-slider-nav">
+          <button type="button" id="btn-slide-prev" class="slider-arrow-btn" title="Previous slide">◀</button>
+          <div class="slider-center-meta">
+            <span id="slider-slide-title" class="slider-slide-title">Auto Connect</span>
+            <div class="slider-dots">
+              <button type="button" class="slider-dot active" data-slide="0" title="Auto Connect"></button>
+              <button type="button" class="slider-dot" data-slide="1" title="Search Filters"></button>
+            </div>
+          </div>
+          <button type="button" id="btn-slide-next" class="slider-arrow-btn" title="Next slide">▶</button>
+        </div>
+
+        <!-- SLIDE 1: AUTO CONNECT RUNNER + CIRCULAR PROGRESS RING -->
+        <div id="search-slide-1" class="search-slide active">
+          <div class="card runner-card">
+            <div class="runner-stats-row">
+              <div class="ring-wrapper">
+                <svg class="progress-ring" viewBox="0 0 120 120">
+                  <circle class="progress-ring-bg" cx="60" cy="60" r="50"></circle>
+                  <circle id="sp-progress-ring-fill" class="progress-ring-fill" cx="60" cy="60" r="50"></circle>
+                </svg>
+                <div class="ring-center-text">
+                  <span id="sp-ring-count" class="ring-count">0</span>
+                  <span id="sp-ring-pct" class="ring-pct">0%</span>
+                </div>
+              </div>
+
+              <div class="skip-square-box" title="Profiles skipped (Follow / Pending / No Connect)">
+                <span id="sp-skip-count" class="skip-square-count">0</span>
+                <span class="skip-square-label">Skipped</span>
+              </div>
+            </div>
+
+            <div class="runner-cap-row">
+              <label for="sp-run-cap" class="setting-mini-label">🎯 Search Request Cap</label>
+              <div class="cap-input-row">
+                <input type="number" id="sp-run-cap" class="input-cap" min="1" max="50" value="15" />
+                <span id="sp-run-counter-chip" class="cap-counter-chip">0 / 15</span>
+              </div>
+            </div>
+
+            <label class="checkbox-container runner-checkbox-row">
+              <input type="checkbox" id="chk-sp-auto-next-page" checked>
+              <span class="checkmark"></span>
+              <span class="checkbox-label">Auto-jump to next search page</span>
+            </label>
+
+            <div class="runner-controls">
+              <button type="button" id="btn-sp-auto-connect" class="btn btn-primary runner-btn">▶ Start</button>
+              <button type="button" id="btn-sp-pause-connect" class="btn btn-secondary runner-btn" disabled>⏸ Pause</button>
+              <button type="button" id="btn-sp-stop-connect" class="btn btn-danger runner-btn" disabled>⏹ Stop</button>
+            </div>
+
+            <div id="sp-auto-connect-status" class="review-connect-status hidden"></div>
+
+            <div class="runner-footer-actions">
+              <button type="button" id="btn-sp-scan" class="btn btn-secondary">📥 Scan Search to Profiles</button>
+            </div>
+          </div>
+
+          <!-- Customise Message on First Page -->
+          <div class="card connect-settings-card">
+            <div class="custom-note-section">
+              <div class="note-label-row">
+                <label for="sp-custom-note" class="setting-mini-label">✍️ Customise Message</label>
+                <div class="note-meta-right">
+                  <span id="sp-note-typing-indicator" class="typing-indicator hidden" aria-hidden="true">
+                    <span></span><span></span><span></span>
+                  </span>
+                  <span id="sp-note-char-count" class="note-char-count">0 / 300</span>
+                </div>
+              </div>
+              <textarea id="sp-custom-note" class="custom-note-textarea" rows="3" maxlength="300"
+                placeholder="Hi {name}, I saw your profile on LinkedIn and would love to connect!"></textarea>
+              <div class="note-helper-row">
+                <button type="button" id="btn-sp-insert-name" class="btn-text note-token-btn"
+                  title="Insert recipient's first name placeholder">+ {name}</button>
+                <label class="checkbox-container">
+                  <input type="checkbox" id="chk-sp-send-with-note" checked>
+                  <span class="checkmark"></span>
+                  <span class="checkbox-label">Send with note</span>
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SLIDE 2: SEARCH FILTERS -->
+        <div id="search-slide-2" class="search-slide">
+          <div class="card search-mode-card">
+            <div class="connect-settings-header">
+              <span class="field-label connect-section-title">🔍 LinkedIn Search</span>
+              <button type="button" id="btn-search-reset" class="btn-text" title="Clear search filters">↺ Reset</button>
+            </div>
+            <div class="search-mode-toggle">
+              <button type="button" id="btn-mode-people" class="search-mode-btn active">👥 Profiles</button>
+              <button type="button" id="btn-mode-posts" class="search-mode-btn">📢 Hiring Posts</button>
+            </div>
+          </div>
+
+          <!-- PEOPLE / PROFILE SEARCH PANEL -->
+          <div id="search-people-panel" class="search-subpanel">
+          <div class="card settings-card">
+            <span class="field-label">💼 Role &amp; Skills</span>
+            <div class="search-chips-row" id="people-role-chips">
+              <button type="button" class="search-chip" data-value="Software Engineer">Software Eng</button>
+              <button type="button" class="search-chip" data-value="Full Stack Developer">Full Stack</button>
+              <button type="button" class="search-chip" data-value="Frontend Developer">Frontend</button>
+              <button type="button" class="search-chip" data-value="Backend Developer">Backend</button>
+              <button type="button" class="search-chip" data-value="Data Scientist">Data / ML</button>
+              <button type="button" class="search-chip" data-value="Product Manager">Product Mgr</button>
+              <button type="button" class="search-chip" data-value="DevOps Engineer">DevOps</button>
+              <button type="button" class="search-chip" data-value="UI UX Designer">UI/UX</button>
+              <button type="button" class="search-chip" data-value="Technical Recruiter">Recruiter</button>
+              <button type="button" class="search-chip" data-value="Founder">Founder</button>
+            </div>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="sp-role" class="setting-mini-label">Role / Title</label>
+                <input type="text" id="sp-role" class="search-input" placeholder="e.g. Software Engineer" />
+              </div>
+              <div class="limit-setting-col">
+                <label for="sp-skills" class="setting-mini-label">Skills / Stack</label>
+                <input type="text" id="sp-skills" class="search-input" placeholder="e.g. React, Python, AWS" />
+              </div>
+            </div>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="sp-company" class="setting-mini-label">Company</label>
+                <input type="text" id="sp-company" class="search-input" placeholder="e.g. Google, Stripe" />
+              </div>
+              <div class="limit-setting-col">
+                <label for="sp-extra" class="setting-mini-label">Extra Keywords</label>
+                <input type="text" id="sp-extra" class="search-input" placeholder="e.g. Intern, New Grad" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card settings-card">
+            <span class="field-label">🎓 College &amp; Class Of Range</span>
+            <label for="sp-colleges" class="setting-mini-label">Colleges / Universities (comma or new line for OR)</label>
+            <textarea id="sp-colleges" class="custom-note-textarea search-textarea" rows="2"
+              placeholder="Stanford University, MIT, UC Berkeley"></textarea>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="sp-grad-from" class="setting-mini-label">Class Of From</label>
+                <input type="number" id="sp-grad-from" class="search-input" min="1980" max="2035" placeholder="2021" />
+              </div>
+              <div class="limit-setting-col">
+                <label for="sp-grad-to" class="setting-mini-label">Class Of To</label>
+                <input type="number" id="sp-grad-to" class="search-input" min="1980" max="2035" placeholder="2026" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card settings-card">
+            <span class="field-label">📍 Location &amp; Network</span>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="sp-us-region" class="setting-mini-label">US Region</label>
+                <select id="sp-us-region" class="select-rounds">
+                  <option value="">Any Location</option>
+                  <option value="103644278" selected>United States (All)</option>
+                  <option value="90000084">San Francisco Bay Area</option>
+                  <option value="90000070">New York City Area</option>
+                  <option value="90000091">Seattle, WA</option>
+                  <option value="90000064">Austin, TX</option>
+                  <option value="90000007">Boston, MA</option>
+                  <option value="90000049">Los Angeles, CA</option>
+                  <option value="90000014">Chicago, IL</option>
+                  <option value="remote">Remote (US)</option>
+                </select>
+              </div>
+              <div class="limit-setting-col">
+                <label for="sp-custom-location" class="setting-mini-label">Custom City / State</label>
+                <input type="text" id="sp-custom-location" class="search-input" placeholder="e.g. Texas, Miami" />
+              </div>
+            </div>
+            <div class="search-degree-row">
+              <label class="checkbox-container"><input type="checkbox" id="sp-deg-1"><span class="checkmark"></span><span class="checkbox-label">1st</span></label>
+              <label class="checkbox-container"><input type="checkbox" id="sp-deg-2" checked><span class="checkmark"></span><span class="checkbox-label">2nd</span></label>
+              <label class="checkbox-container"><input type="checkbox" id="sp-deg-3" checked><span class="checkmark"></span><span class="checkbox-label">3rd+</span></label>
+              <label class="checkbox-container"><input type="checkbox" id="sp-open-work"><span class="checkmark"></span><span class="checkbox-label">Open to Work</span></label>
+            </div>
+          </div>
+
+          <div class="card settings-card">
+            <span class="field-label">🧾 Query Preview</span>
+            <div id="sp-query-preview" class="search-query-preview">-</div>
+            <div class="action-buttons">
+              <button type="button" id="btn-sp-open" class="btn btn-primary">🔍 Open Profile Search on LinkedIn</button>
+              <button type="button" id="btn-sp-copy" class="btn btn-secondary">📋 Copy URL</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- HIRING POSTS SEARCH PANEL -->
+        <div id="search-posts-panel" class="search-subpanel hidden">
+          <div class="card settings-card">
+            <span class="field-label">📢 Hiring Intent &amp; Role</span>
+            <div class="search-chips-row" id="posts-intent-chips">
+              <button type="button" class="search-chip active" data-value="hiring">hiring</button>
+              <button type="button" class="search-chip" data-value="we're hiring">we're hiring</button>
+              <button type="button" class="search-chip" data-value="looking for">looking for</button>
+              <button type="button" class="search-chip" data-value="join our team">join our team</button>
+              <button type="button" class="search-chip" data-value="send your resume">send resume</button>
+              <button type="button" class="search-chip" data-value="referral">referral</button>
+            </div>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="post-role" class="setting-mini-label">Target Role</label>
+                <input type="text" id="post-role" class="search-input" placeholder="e.g. Software Engineer" />
+              </div>
+              <div class="limit-setting-col">
+                <label for="post-skills" class="setting-mini-label">Tech / Keywords</label>
+                <input type="text" id="post-skills" class="search-input" placeholder="e.g. React, Node, Java" />
+              </div>
+            </div>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="post-work-type" class="setting-mini-label">Work Mode</label>
+                <select id="post-work-type" class="select-rounds">
+                  <option value="">Any</option>
+                  <option value="Remote">Remote</option>
+                  <option value="Hybrid">Hybrid</option>
+                  <option value="On-site">On-site</option>
+                </select>
+              </div>
+              <div class="limit-setting-col">
+                <label for="post-exp-level" class="setting-mini-label">Level</label>
+                <select id="post-exp-level" class="select-rounds">
+                  <option value="">Any Level</option>
+                  <option value="Intern">Internship</option>
+                  <option value="New Grad">New Grad / Entry</option>
+                  <option value="Junior">Junior</option>
+                  <option value="Senior">Senior / Lead</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card settings-card">
+            <span class="field-label">🇺🇸 United States &amp; Specific Region</span>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="post-us-region" class="setting-mini-label">US Region / State</label>
+                <select id="post-us-region" class="select-rounds">
+                  <option value="United States" selected>United States (All)</option>
+                  <option value="San Francisco OR Bay Area OR California">California / Bay Area</option>
+                  <option value="New York OR NYC">New York / NYC</option>
+                  <option value="Texas OR Austin OR Dallas">Texas (Austin / Dallas)</option>
+                  <option value="Seattle OR Washington">Washington / Seattle</option>
+                  <option value="Boston OR Massachusetts">Massachusetts / Boston</option>
+                  <option value="Chicago OR Illinois">Illinois / Chicago</option>
+                  <option value="Atlanta OR Georgia">Georgia / Atlanta</option>
+                  <option value="Florida OR Miami">Florida</option>
+                  <option value="Remote US">Remote US</option>
+                  <option value="">Worldwide (No US filter)</option>
+                </select>
+              </div>
+              <div class="limit-setting-col">
+                <label for="post-custom-region" class="setting-mini-label">Custom US City / State</label>
+                <input type="text" id="post-custom-region" class="search-input" placeholder="e.g. Denver, North Carolina" />
+              </div>
+            </div>
+            <div class="limits-control-grid">
+              <div class="limit-setting-col">
+                <label for="post-date-posted" class="setting-mini-label">Date Posted</label>
+                <select id="post-date-posted" class="select-rounds">
+                  <option value="past-24h">Past 24 hours</option>
+                  <option value="past-week" selected>Past week</option>
+                  <option value="past-month">Past month</option>
+                  <option value="">Any time</option>
+                </select>
+              </div>
+              <div class="limit-setting-col">
+                <label for="post-sort-by" class="setting-mini-label">Sort By</label>
+                <select id="post-sort-by" class="select-rounds">
+                  <option value="date_posted" selected>Latest</option>
+                  <option value="relevance">Top Match</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="card settings-card">
+            <span class="field-label">🧾 Hiring Query Preview</span>
+            <div id="post-query-preview" class="search-query-preview">-</div>
+            <div class="action-buttons">
+              <button type="button" id="btn-post-open" class="btn btn-primary">📢 Open Hiring Posts on LinkedIn</button>
+              <button type="button" id="btn-post-copy" class="btn btn-secondary">📋 Copy Search URL</button>
+            </div>
+          </div>
+        </div>
+        </div>
+      </section>
+
+      <!-- 6. SETTINGS & CUSTOMISATION TAB VIEW -->
+      <section id="settings-view" class="tab-content">
+        <!-- 1. Custom Message for All (With Note / Without Note) -->
+        <div class="card connect-settings-card">
+          <div class="custom-note-section">
+            <div class="note-label-row">
+              <label for="custom-connect-note" class="setting-mini-label">✍️ Connection Request Mode &amp; Note</label>
+              <div class="note-meta-right">
+                <span id="note-typing-indicator" class="typing-indicator hidden" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </span>
+                <span id="note-char-count" class="note-char-count">0 / 300</span>
+              </div>
+            </div>
+            <div class="segmented-pill-group">
+              <button type="button" id="btn-global-with-note" class="segmented-pill active">📝 With Note</button>
+              <button type="button" id="btn-global-without-note" class="segmented-pill">⚡ Without Note</button>
+            </div>
+            <textarea id="custom-connect-note" class="custom-note-textarea" rows="3" maxlength="300"
+              placeholder="Hi {name}, I came across your comment on LinkedIn and would love to connect!"></textarea>
+            <div class="note-helper-row">
+              <div class="note-token-actions">
+                <button type="button" id="btn-insert-name-token" class="btn-text note-token-btn"
+                  title="Insert first name">+ {name}</button>
+                <button type="button" id="btn-insert-fullname-token" class="btn-text note-token-btn"
+                  title="Insert full name">+ {fullName}</button>
+              </div>
+              <span class="note-hint">Used on every connection request.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Limits & Cooldown Timer -->
+        <div id="connect-settings-card" class="card connect-settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">⏱️ Limits &amp; Cooldown Timer</span>
+            <div class="connect-header-actions">
+              <button type="button" id="btn-lock-caps" class="btn-text hidden" title="Lock limits &amp; timer">🔒 Lock</button>
+              <button id="btn-reset-caps" class="btn-text" title="Reset counters &amp; unlock timer">↺ Reset</button>
+            </div>
+          </div>
+
+          <div class="emergency-unlock-row">
+            <input type="password" id="input-emergency-password" class="input-emergency-password"
+              placeholder="Password to edit timer..." autocomplete="off" />
+            <button type="button" id="btn-emergency-unlock" class="btn btn-primary btn-emergency-unlock">🔑 Unlock Edit</button>
+          </div>
+          <div id="emergency-unlock-error" class="emergency-unlock-error hidden"></div>
+
+          <div class="limits-control-grid connect-caps-grid">
+            <div class="limit-setting-col">
+              <label for="input-request-cap" class="setting-mini-label">🎯 Request Limit</label>
+              <div class="cap-input-row">
+                <input type="number" id="input-request-cap" class="input-cap" min="1" max="500" value="50" disabled />
+                <span id="sent-counter-label" class="cap-counter-chip">0/50</span>
+              </div>
+            </div>
+
+            <div class="limit-setting-col">
+              <label for="input-open-cap" class="setting-mini-label">🌐 Open Limit</label>
+              <div class="cap-input-row">
+                <input type="number" id="input-open-cap" class="input-cap" min="0" max="1000" value="50" disabled />
+                <span id="open-counter-label" class="cap-counter-chip">0/50</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings-row">
+            <label for="input-lock-minutes" class="setting-mini-label">⏳ Lock Duration (min)</label>
+            <input type="number" id="input-lock-minutes" class="input-cap" min="0" max="1440" value="90" disabled />
+          </div>
+
+          <div class="quick-timer-row">
+            <span class="setting-mini-label">Quick Timer:</span>
+            <div class="quick-timer-chips">
+              <button type="button" class="quick-timer-chip" data-mins="30" disabled>30m</button>
+              <button type="button" class="quick-timer-chip" data-mins="60" disabled>1h</button>
+              <button type="button" class="quick-timer-chip active" data-mins="90" disabled>1.5h</button>
+              <button type="button" class="quick-timer-chip" data-mins="120" disabled>2h</button>
+            </div>
+          </div>
+
+          <label class="checkbox-container settings-checkbox-row">
+            <input type="checkbox" id="chk-lock-on-request-cap" checked disabled>
+            <span class="checkmark"></span>
+            <span class="checkbox-label">Also lock when Request Limit reached</span>
+          </label>
+
+          <div id="settings-lock-status" class="open-lock-banner hidden"></div>
+        </div>
+
+        <!-- 3 & 4. Theme & Live Preview -->
+        <div class="card settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">🎨 Appearance Theme</span>
+            <span id="emergency-lock-badge" class="cap-counter-chip hidden">🔓 Unlocked</span>
+          </div>
+          <div class="segmented-pill-group theme-quick-group">
+            <button type="button" class="segmented-pill theme-quick-btn active" data-theme="auto">💻 Auto</button>
+            <button type="button" class="segmented-pill theme-quick-btn" data-theme="linkedin-dark">🌙 Dark</button>
+            <button type="button" class="segmented-pill theme-quick-btn" data-theme="linkedin-light">☀️ Light</button>
+          </div>
+
+          <div id="theme-swatch-grid" class="theme-swatch-grid">
+            <button type="button" class="theme-swatch-card" data-theme="linkedin-dark">
+              <div class="swatch-bars"><span style="background:#111418"></span><span style="background:#1b1f24"></span><span style="background:#70b5f9"></span><span style="background:#0a66c2"></span></div>
+              <span class="swatch-name">Dark</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="linkedin-light">
+              <div class="swatch-bars"><span style="background:#f4f2ee"></span><span style="background:#ffffff"></span><span style="background:#0a66c2"></span><span style="background:#191919"></span></div>
+              <span class="swatch-name">Light</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="midnight-blue">
+              <div class="swatch-bars"><span style="background:#0f172a"></span><span style="background:#1e293b"></span><span style="background:#60a5fa"></span><span style="background:#2563eb"></span></div>
+              <span class="swatch-name">Slate</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="emerald-green">
+              <div class="swatch-bars"><span style="background:#111715"></span><span style="background:#19221e"></span><span style="background:#4ea885"></span><span style="background:#2d7a5e"></span></div>
+              <span class="swatch-name">Sage</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="royal-purple">
+              <div class="swatch-bars"><span style="background:#13141c"></span><span style="background:#1c1e2a"></span><span style="background:#8b93e6"></span><span style="background:#5259b5"></span></div>
+              <span class="swatch-name">Indigo</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="crimson-red">
+              <div class="swatch-bars"><span style="background:#171213"></span><span style="background:#211a1c"></span><span style="background:#d17078"></span><span style="background:#9e3d45"></span></div>
+              <span class="swatch-name">Burgundy</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="amber-gold">
+              <div class="swatch-bars"><span style="background:#161411"></span><span style="background:#211d18"></span><span style="background:#c9974c"></span><span style="background:#996d2f"></span></div>
+              <span class="swatch-name">Bronze</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="ocean-teal">
+              <div class="swatch-bars"><span style="background:#101617"></span><span style="background:#182123"></span><span style="background:#4ca8a1"></span><span style="background:#2d7a74"></span></div>
+              <span class="swatch-name">Harbour</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="rose-pink">
+              <div class="swatch-bars"><span style="background:#161215"></span><span style="background:#211b1f"></span><span style="background:#c47a8e"></span><span style="background:#8f475b"></span></div>
+              <span class="swatch-name">Mauve</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="slate-mint">
+              <div class="swatch-bars"><span style="background:#f8fafc"></span><span style="background:#ffffff"></span><span style="background:#0f766e"></span><span style="background:#0f172a"></span></div>
+              <span class="swatch-name">Paper</span>
+            </button>
+          </div>
+
+          <div class="theme-preview-header">
+            <span class="setting-mini-label">👁️ Theme Preview</span>
+            <button type="button" id="btn-apply-preview-theme" class="btn btn-primary btn-apply-theme">✓ Apply Theme</button>
+          </div>
+          <div id="theme-preview-box" class="theme-preview-box" data-theme="linkedin-dark">
+            <div class="preview-card">
+              <div class="preview-top-row">
+                <span class="preview-counter">Profile 1 of 16</span>
+                <span class="preview-cap-pill">2 / 50</span>
+              </div>
+              <div class="preview-row">
+                <div class="preview-avatar">JD</div>
+                <div>
+                  <div class="preview-name">John Doe</div>
+                  <div class="preview-sub">Software Engineer • Full Stack</div>
+                  <span class="preview-id-chip">@john-doe</span>
+                </div>
+              </div>
+              <div class="preview-btn-row">
+                <span class="preview-btn-sec">◀ Prev</span>
+                <span class="preview-btn-pri">Next ▶</span>
+              </div>
+              <div class="preview-btn-connect">🤝 Connect (with Note)</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. Floating Button on LinkedIn -->
+        <div class="card settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">➕ Floating Button on LinkedIn</span>
+            <button type="button" id="btn-toggle-fab-lock" class="btn-text"
+              title="Unlock to drag &amp; drop + button, then lock to fix position">🔒 Locked</button>
+          </div>
+          <label class="checkbox-container settings-checkbox-row">
+            <input type="checkbox" id="chk-floating-btn-enabled" checked>
+            <span class="checkmark"></span>
+            <span class="checkbox-label">Show floating + button on LinkedIn profiles</span>
+          </label>
+          <div id="fab-drag-hint" class="note-hint">Position is locked. Click "🔒 Locked" above to unlock and drag the + button on LinkedIn.</div>
+          <div class="limits-control-grid connect-caps-grid">
+            <div class="limit-setting-col">
+              <label for="input-fab-right" class="setting-mini-label">↔️ Right Space (px)</label>
+              <input type="number" id="input-fab-right" class="input-cap" min="0" max="1000" value="38" />
+            </div>
+            <div class="limit-setting-col">
+              <label for="input-fab-bottom" class="setting-mini-label">↕️ Bottom Space (px)</label>
+              <input type="number" id="input-fab-bottom" class="input-cap" min="0" max="1000" value="57" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. Lock Extension -->
+        <div class="card settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">🔒 Extension Lock</span>
+            <button type="button" id="btn-lock-extension-now" class="btn-text btn-text-danger">🔒 Lock Now</button>
+          </div>
+          <label class="checkbox-container settings-checkbox-row">
+            <input type="checkbox" id="chk-auto-lock-extension">
+            <span class="checkmark"></span>
+            <span class="checkbox-label">Auto-lock extension when Side Panel opens</span>
+          </label>
+        </div>
+      </section>
     </main>
+
+    <!-- Extension Lock Screen Overlay -->
+    <div id="extension-lock-screen" class="extension-lock-screen hidden">
+      <div class="lock-screen-card card">
+        <div class="lock-screen-icon">🔒</div>
+        <h2 class="lock-screen-title">Extension Locked</h2>
+        <p class="lock-screen-sub">Enter password to unlock LinkedIn Extractor</p>
+        <input type="password" id="input-ext-unlock-password" class="input-emergency-password"
+          placeholder="Enter password..." autocomplete="off" />
+        <button type="button" id="btn-ext-unlock" class="btn btn-primary">🔓 Unlock Extension</button>
+        <div id="ext-unlock-error" class="emergency-unlock-error hidden"></div>
+      </div>
+    </div>
 
     <!-- Notification Toast -->
     <div id="toast" class="toast hidden">Copied to clipboard!</div>

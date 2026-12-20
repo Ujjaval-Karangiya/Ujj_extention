@@ -3,16 +3,92 @@
 document.addEventListener("DOMContentLoaded", () => {
   // Navigation Tabs (Profiles, All, Saved, History)
   const tabExtractBtn = document.getElementById("tab-extract-btn");
+  const tabSearchBtn = document.getElementById("tab-search-btn");
   const tabListBtn = document.getElementById("tab-list-btn");
   const tabListCount = document.getElementById("tab-list-count");
   const tabContactsBtn = document.getElementById("tab-contacts-btn");
   const tabContactsCount = document.getElementById("tab-contacts-count");
   const tabHistoryBtn = document.getElementById("tab-history-btn");
+  const tabSettingsBtn = document.getElementById("tab-settings-btn");
+  const headerLimitsPill = document.getElementById("header-limits-pill");
+  const themeQuickBtns = document.querySelectorAll(".theme-quick-btn");
+  const themeSwatchCards = document.querySelectorAll(".theme-swatch-card");
+  const themePreviewBox = document.getElementById("theme-preview-box");
+  const btnApplyPreviewTheme = document.getElementById("btn-apply-preview-theme");
+  const systemDarkMedia = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+  let selectedThemeMode = "auto";
+  let previewThemeId = "auto";
+
+  function resolveTheme(themeId) {
+    const mode = themeId || "auto";
+    if (mode === "auto") {
+      return systemDarkMedia && !systemDarkMedia.matches ? "linkedin-light" : "linkedin-dark";
+    }
+    return mode;
+  }
+
+  function updateThemeSelectorUI() {
+    themeQuickBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.getAttribute("data-theme") === selectedThemeMode);
+    });
+    themeSwatchCards.forEach((card) => {
+      card.classList.toggle("selected", card.getAttribute("data-theme") === previewThemeId);
+    });
+    if (themePreviewBox) {
+      themePreviewBox.setAttribute("data-theme", resolveTheme(previewThemeId));
+    }
+  }
+
+  function applyTheme(themeId) {
+    selectedThemeMode = themeId || "auto";
+    previewThemeId = selectedThemeMode;
+    const resolved = resolveTheme(selectedThemeMode);
+    document.documentElement.setAttribute("data-theme", resolved);
+    updateThemeSelectorUI();
+  }
+
+  themeQuickBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextTheme = btn.getAttribute("data-theme") || "auto";
+      applyTheme(nextTheme);
+      chrome.storage.local.set({ selectedTheme: nextTheme });
+    });
+  });
+
+  themeSwatchCards.forEach((card) => {
+    card.addEventListener("click", () => {
+      previewThemeId = card.getAttribute("data-theme") || "linkedin-dark";
+      updateThemeSelectorUI();
+    });
+  });
+
+  if (btnApplyPreviewTheme) {
+    btnApplyPreviewTheme.addEventListener("click", () => {
+      applyTheme(previewThemeId);
+      chrome.storage.local.set({ selectedTheme: previewThemeId });
+      showToast("Theme applied!");
+    });
+  }
+
+  if (systemDarkMedia) {
+    const onSystemThemeChange = () => {
+      if (selectedThemeMode === "auto") {
+        applyTheme("auto");
+      }
+    };
+    if (systemDarkMedia.addEventListener) {
+      systemDarkMedia.addEventListener("change", onSystemThemeChange);
+    } else if (systemDarkMedia.addListener) {
+      systemDarkMedia.addListener(onSystemThemeChange);
+    }
+  }
 
   const extractView = document.getElementById("extract-view");
+  const searchView = document.getElementById("search-view");
   const listView = document.getElementById("list-view");
   const contactsView = document.getElementById("contacts-view");
   const historyView = document.getElementById("history-view");
+  const settingsView = document.getElementById("settings-view");
 
   // Extract View Elements
   const inputCard = document.getElementById("input-card");
@@ -50,17 +126,42 @@ document.addEventListener("DOMContentLoaded", () => {
   const btnReviewConnect = document.getElementById("btn-review-connect");
   const reviewCapPill = document.getElementById("review-cap-pill");
   const reviewConnectStatus = document.getElementById("review-connect-status");
+  const reviewOpenLockBanner = document.getElementById("review-open-lock-banner");
   const listConnectStatus = document.getElementById("list-connect-status");
 
-  // Connection Cap & Custom Note Elements
+  // Connection Cap, Lock Timer & Custom Note Elements
   const btnResetCaps = document.getElementById("btn-reset-caps");
+  const btnLockCaps = document.getElementById("btn-lock-caps");
   const inputRequestCap = document.getElementById("input-request-cap");
   const sentCounterLabel = document.getElementById("sent-counter-label");
   const inputOpenCap = document.getElementById("input-open-cap");
   const openCounterLabel = document.getElementById("open-counter-label");
+  const inputLockMinutes = document.getElementById("input-lock-minutes");
+  const chkLockOnRequestCap = document.getElementById("chk-lock-on-request-cap");
+  const settingsLockStatus = document.getElementById("settings-lock-status");
+  const emergencyUnlockBox = document.getElementById("emergency-unlock-box");
+  const emergencyLockBadge = document.getElementById("emergency-lock-badge");
+  const inputEmergencyPassword = document.getElementById("input-emergency-password");
+  const btnEmergencyUnlock = document.getElementById("btn-emergency-unlock");
+  const emergencyUnlockError = document.getElementById("emergency-unlock-error");
+  const chkFloatingBtnEnabled = document.getElementById("chk-floating-btn-enabled");
+  const btnToggleFabLock = document.getElementById("btn-toggle-fab-lock");
+  const fabDragHint = document.getElementById("fab-drag-hint");
+  const inputFabRight = document.getElementById("input-fab-right");
+  const inputFabBottom = document.getElementById("input-fab-bottom");
   const customConnectNote = document.getElementById("custom-connect-note");
   const noteCharCount = document.getElementById("note-char-count");
+  const btnGlobalWithNote = document.getElementById("btn-global-with-note");
+  const btnGlobalWithoutNote = document.getElementById("btn-global-without-note");
   const btnInsertNameToken = document.getElementById("btn-insert-name-token");
+  const btnInsertFullNameToken = document.getElementById("btn-insert-fullname-token");
+  const quickTimerChips = document.querySelectorAll(".quick-timer-chip");
+  const btnLockExtensionNow = document.getElementById("btn-lock-extension-now");
+  const chkAutoLockExtension = document.getElementById("chk-auto-lock-extension");
+  const extensionLockScreen = document.getElementById("extension-lock-screen");
+  const inputExtUnlockPassword = document.getElementById("input-ext-unlock-password");
+  const btnExtUnlock = document.getElementById("btn-ext-unlock");
+  const extUnlockError = document.getElementById("ext-unlock-error");
 
   const badgeCount = document.getElementById("badge-count");
   const searchFilter = document.getElementById("search-filter");
@@ -101,11 +202,24 @@ document.addEventListener("DOMContentLoaded", () => {
   let isExtracting = false;
   let isSendingConnection = false;
   let activeTabId = null;
-  let requestCap = 20;
+  const EMERGENCY_UNLOCK_PASSWORD = "Ujju@2409!";
+
+  let requestCap = 50;
   let requestsSentCount = 0;
-  let openCap = 0;
+  let openCap = 50;
   let profilesOpenedCount = 0;
+  let openLockMinutes = 90;
+  let openLockUntil = 0;
+  let lockOnRequestCap = true;
+  let capsLocked = true;
+  let floatingBtnEnabled = true;
+  let fabPositionLocked = true;
+  let fabRightPx = 38;
+  let fabBottomPx = 57;
+  let lockCountdownTimer = null;
   let customNote = DEFAULT_CONNECT_NOTE;
+  let globalSendWithNote = true;
+  let autoLockExtension = false;
 
   // Sync state with storage
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -121,7 +235,7 @@ document.addEventListener("DOMContentLoaded", () => {
         renderProfiles(getFilteredProfiles());
       }
       if (changes.requestCap !== undefined) {
-        requestCap = normalizePositiveInt(changes.requestCap.newValue, 20, 1, 500);
+        requestCap = normalizePositiveInt(changes.requestCap.newValue, 50, 1, 500);
         updateCapAndNoteUI();
       }
       if (changes.requestsSentCount !== undefined) {
@@ -129,12 +243,44 @@ document.addEventListener("DOMContentLoaded", () => {
         updateCapAndNoteUI();
       }
       if (changes.openCap !== undefined) {
-        openCap = normalizePositiveInt(changes.openCap.newValue, 0, 0, 1000);
+        openCap = normalizePositiveInt(changes.openCap.newValue, 50, 0, 1000);
         updateCapAndNoteUI();
       }
       if (changes.profilesOpenedCount !== undefined) {
         profilesOpenedCount = Math.max(0, parseInt(changes.profilesOpenedCount.newValue, 10) || 0);
         updateCapAndNoteUI();
+      }
+      if (changes.openLockMinutes !== undefined) {
+        openLockMinutes = normalizePositiveInt(changes.openLockMinutes.newValue, 90, 0, 1440);
+        updateCapAndNoteUI();
+      }
+      if (changes.openLockUntil !== undefined) {
+        openLockUntil = Math.max(0, parseInt(changes.openLockUntil.newValue, 10) || 0);
+        updateLockTimerUI();
+      }
+      if (changes.lockOnRequestCap !== undefined) {
+        lockOnRequestCap = changes.lockOnRequestCap.newValue !== false;
+        if (chkLockOnRequestCap) chkLockOnRequestCap.checked = lockOnRequestCap;
+      }
+      if (changes.capsLocked !== undefined) {
+        capsLocked = changes.capsLocked.newValue !== false;
+        updateCapsLockUI();
+      }
+      if (changes.floatingBtnEnabled !== undefined) {
+        floatingBtnEnabled = changes.floatingBtnEnabled.newValue !== false;
+        if (chkFloatingBtnEnabled) chkFloatingBtnEnabled.checked = floatingBtnEnabled;
+      }
+      if (changes.fabPositionLocked !== undefined) {
+        fabPositionLocked = changes.fabPositionLocked.newValue !== false;
+        updateFabLockUI();
+      }
+      if (changes.fabRightPx !== undefined) {
+        fabRightPx = normalizePositiveInt(changes.fabRightPx.newValue, 38, 0, 1000);
+        if (inputFabRight && document.activeElement !== inputFabRight) inputFabRight.value = fabRightPx;
+      }
+      if (changes.fabBottomPx !== undefined) {
+        fabBottomPx = normalizePositiveInt(changes.fabBottomPx.newValue, 57, 0, 1000);
+        if (inputFabBottom && document.activeElement !== inputFabBottom) inputFabBottom.value = fabBottomPx;
       }
       if (changes.customConnectNote !== undefined) {
         customNote = typeof changes.customConnectNote.newValue === "string"
@@ -150,6 +296,13 @@ document.addEventListener("DOMContentLoaded", () => {
         updateReviewerUI();
         renderProfiles(getFilteredProfiles());
         renderSavedContacts();
+      }
+      if (changes.selectedTheme && changes.selectedTheme.newValue) {
+        applyTheme(changes.selectedTheme.newValue);
+      }
+      if (changes.globalSendWithNote !== undefined) {
+        globalSendWithNote = changes.globalSendWithNote.newValue !== false;
+        updateGlobalNoteModeUI();
       }
     }
   });
@@ -202,6 +355,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   // Tab Navigation Handling
   tabExtractBtn.addEventListener("click", () => switchTab("extract"));
+  if (tabSearchBtn) {
+    tabSearchBtn.addEventListener("click", () => switchTab("search"));
+  }
   tabListBtn.addEventListener("click", () => {
     switchTab("list");
     renderProfiles(getFilteredProfiles());
@@ -214,16 +370,27 @@ document.addEventListener("DOMContentLoaded", () => {
     switchTab("history");
     renderHistory();
   });
+  if (tabSettingsBtn) {
+    tabSettingsBtn.addEventListener("click", () => {
+      switchTab("settings");
+      updateLockTimerUI();
+    });
+  }
 
   function switchTab(tab) {
-    [tabExtractBtn, tabListBtn, tabContactsBtn, tabHistoryBtn].forEach((btn) =>
-      btn.classList.remove("active")
-    );
-    [extractView, listView, contactsView, historyView].forEach((v) => v.classList.remove("active"));
+    [tabExtractBtn, tabSearchBtn, tabListBtn, tabContactsBtn, tabHistoryBtn, tabSettingsBtn]
+      .filter(Boolean)
+      .forEach((btn) => btn.classList.remove("active"));
+    [extractView, searchView, listView, contactsView, historyView, settingsView]
+      .filter(Boolean)
+      .forEach((v) => v.classList.remove("active"));
 
     if (tab === "extract") {
       tabExtractBtn.classList.add("active");
       extractView.classList.add("active");
+    } else if (tab === "search" && tabSearchBtn && searchView) {
+      tabSearchBtn.classList.add("active");
+      searchView.classList.add("active");
     } else if (tab === "list") {
       tabListBtn.classList.add("active");
       listView.classList.add("active");
@@ -233,6 +400,9 @@ document.addEventListener("DOMContentLoaded", () => {
     } else if (tab === "history") {
       tabHistoryBtn.classList.add("active");
       historyView.classList.add("active");
+    } else if (tab === "settings" && tabSettingsBtn && settingsView) {
+      tabSettingsBtn.classList.add("active");
+      settingsView.classList.add("active");
     }
   }
 
@@ -254,19 +424,58 @@ document.addEventListener("DOMContentLoaded", () => {
         "requestsSentCount",
         "openCap",
         "profilesOpenedCount",
+        "openLockMinutes",
+        "openLockUntil",
+        "lockOnRequestCap",
+        "capsLocked",
+        "floatingBtnEnabled",
+        "fabPositionLocked",
+        "fabRightPx",
+        "fabBottomPx",
         "customConnectNote",
-        "savedContacts"
+        "globalSendWithNote",
+        "autoLockExtension",
+        "extensionLocked",
+        "savedContacts",
+        "selectedTheme"
       ],
       (res) => {
+        applyTheme(res.selectedTheme || "auto");
+        globalSendWithNote = res.globalSendWithNote !== false;
+        autoLockExtension = res.autoLockExtension === true;
+        if (chkAutoLockExtension) chkAutoLockExtension.checked = autoLockExtension;
+        if (autoLockExtension || res.extensionLocked === true) {
+          setExtensionLocked(true);
+        }
+        updateGlobalNoteModeUI();
         currentProfiles = res.extractedProfiles || [];
         savedContacts = res.savedContacts || [];
         activeReviewIndex = typeof res.activeReviewIndex === "number" ? res.activeReviewIndex : 0;
         activeSessionId = res.activeSessionId || null;
         activePostUrl = res.activePostUrl || "";
-        requestCap = normalizePositiveInt(res.requestCap, 20, 1, 500);
+        requestCap = normalizePositiveInt(res.requestCap, 50, 1, 500);
         requestsSentCount = Math.max(0, parseInt(res.requestsSentCount, 10) || 0);
-        openCap = normalizePositiveInt(res.openCap, 0, 0, 1000);
+        openCap = normalizePositiveInt(res.openCap, 50, 0, 1000);
         profilesOpenedCount = Math.max(0, parseInt(res.profilesOpenedCount, 10) || 0);
+        openLockMinutes = normalizePositiveInt(res.openLockMinutes, 90, 0, 1440);
+        openLockUntil = Math.max(0, parseInt(res.openLockUntil, 10) || 0);
+        lockOnRequestCap = res.lockOnRequestCap !== false;
+        capsLocked = res.capsLocked !== false;
+        floatingBtnEnabled = res.floatingBtnEnabled !== false;
+        fabPositionLocked = res.fabPositionLocked !== false;
+        fabRightPx = normalizePositiveInt(res.fabRightPx, 38, 0, 1000);
+        fabBottomPx = normalizePositiveInt(res.fabBottomPx, 57, 0, 1000);
+        if (chkLockOnRequestCap) chkLockOnRequestCap.checked = lockOnRequestCap;
+        if (chkFloatingBtnEnabled) chkFloatingBtnEnabled.checked = floatingBtnEnabled;
+        if (inputFabRight) inputFabRight.value = fabRightPx;
+        if (inputFabBottom) inputFabBottom.value = fabBottomPx;
+        updateCapsLockUI();
+        updateFabLockUI();
+        if (openLockUntil > 0 && openLockUntil <= Date.now()) {
+          openLockUntil = 0;
+          profilesOpenedCount = 0;
+          chrome.storage.local.set({ openLockUntil: 0, profilesOpenedCount: 0 });
+        }
         customNote =
           typeof res.customConnectNote === "string" ? res.customConnectNote : DEFAULT_CONNECT_NOTE;
 
@@ -275,6 +484,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
 
         updateCapAndNoteUI();
+        updateLockTimerUI();
         updateReviewerUI();
         renderProfiles(getFilteredProfiles());
         renderSavedContacts();
@@ -451,6 +661,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (document.activeElement !== inputOpenCap) {
       inputOpenCap.value = openCap;
     }
+    if (inputLockMinutes && document.activeElement !== inputLockMinutes) {
+      inputLockMinutes.value = openLockMinutes;
+    }
     if (document.activeElement !== customConnectNote && customConnectNote.value !== customNote) {
       customConnectNote.value = customNote;
     }
@@ -467,6 +680,10 @@ document.addEventListener("DOMContentLoaded", () => {
     const openCapText = openCap > 0 ? openCap : "∞";
     openCounterLabel.textContent = `Open: ${profilesOpenedCount}/${openCapText}`;
     openCounterLabel.classList.toggle("cap-reached", openReached);
+
+    if (headerLimitsPill) {
+      headerLimitsPill.textContent = `${requestsSentCount}/${requestCap} • ${profilesOpenedCount}/${openCapText}`;
+    }
 
     const noteLen = (customNote || "").length;
     noteCharCount.textContent = `${noteLen} / 300`;
@@ -487,11 +704,212 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function formatRemainingTime(ms) {
+    const totalSec = Math.max(0, Math.ceil(ms / 1000));
+    const hrs = Math.floor(totalSec / 3600);
+    const mins = Math.floor((totalSec % 3600) / 60);
+    const secs = totalSec % 60;
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(hrs)}:${pad(mins)}:${pad(secs)}`;
+  }
+
+  function updateCapsLockUI() {
+    [inputRequestCap, inputOpenCap, inputLockMinutes, chkLockOnRequestCap].forEach((el) => {
+      if (el) el.disabled = capsLocked;
+    });
+    quickTimerChips.forEach((chip) => {
+      chip.disabled = capsLocked;
+      chip.classList.toggle("active", parseInt(chip.getAttribute("data-mins"), 10) === openLockMinutes);
+    });
+    if (btnLockCaps) {
+      btnLockCaps.classList.toggle("hidden", capsLocked);
+    }
+  }
+
+  function updateGlobalNoteModeUI() {
+    if (btnGlobalWithNote) btnGlobalWithNote.classList.toggle("active", globalSendWithNote);
+    if (btnGlobalWithoutNote) btnGlobalWithoutNote.classList.toggle("active", !globalSendWithNote);
+    if (customConnectNote) {
+      customConnectNote.disabled = !globalSendWithNote;
+      customConnectNote.style.opacity = globalSendWithNote ? "1" : "0.5";
+    }
+    if (btnReviewConnect && !isSendingConnection) {
+      btnReviewConnect.textContent = globalSendWithNote
+        ? "🤝 Connect (with Note)"
+        : "⚡ Connect (Without Note)";
+    }
+  }
+
+  if (btnGlobalWithNote) {
+    btnGlobalWithNote.addEventListener("click", () => {
+      globalSendWithNote = true;
+      chrome.storage.local.set({ globalSendWithNote: true });
+      updateGlobalNoteModeUI();
+    });
+  }
+  if (btnGlobalWithoutNote) {
+    btnGlobalWithoutNote.addEventListener("click", () => {
+      globalSendWithNote = false;
+      chrome.storage.local.set({ globalSendWithNote: false });
+      updateGlobalNoteModeUI();
+    });
+  }
+
+  quickTimerChips.forEach((chip) => {
+    chip.addEventListener("click", () => {
+      if (capsLocked) return;
+      const mins = parseInt(chip.getAttribute("data-mins"), 10) || 90;
+      openLockMinutes = mins;
+      if (inputLockMinutes) inputLockMinutes.value = mins;
+      chrome.storage.local.set({ openLockMinutes: mins });
+      updateCapsLockUI();
+    });
+  });
+
+  function setExtensionLocked(locked) {
+    if (!extensionLockScreen) return;
+    extensionLockScreen.classList.toggle("hidden", !locked);
+    chrome.storage.local.set({ extensionLocked: locked });
+    if (locked && inputExtUnlockPassword) {
+      inputExtUnlockPassword.value = "";
+      if (extUnlockError) extUnlockError.classList.add("hidden");
+      setTimeout(() => inputExtUnlockPassword.focus(), 50);
+    }
+  }
+
+  if (btnLockExtensionNow) {
+    btnLockExtensionNow.addEventListener("click", () => setExtensionLocked(true));
+  }
+  if (chkAutoLockExtension) {
+    chkAutoLockExtension.addEventListener("change", () => {
+      autoLockExtension = chkAutoLockExtension.checked;
+      chrome.storage.local.set({ autoLockExtension: autoLockExtension });
+    });
+  }
+  function handleExtUnlock() {
+    if (!inputExtUnlockPassword) return;
+    if (inputExtUnlockPassword.value === EMERGENCY_UNLOCK_PASSWORD) {
+      setExtensionLocked(false);
+      showToast("🔓 Extension unlocked!");
+    } else if (extUnlockError) {
+      extUnlockError.textContent = "❌ Incorrect password.";
+      extUnlockError.classList.remove("hidden");
+      inputExtUnlockPassword.focus();
+      inputExtUnlockPassword.select();
+    }
+  }
+  if (btnExtUnlock) btnExtUnlock.addEventListener("click", handleExtUnlock);
+  if (inputExtUnlockPassword) {
+    inputExtUnlockPassword.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleExtUnlock();
+      }
+    });
+  }
+
+  function updateFabLockUI() {
+    if (btnToggleFabLock) {
+      btnToggleFabLock.textContent = fabPositionLocked ? "🔒 Locked" : "🔓 Unlocked (Drag +)";
+      btnToggleFabLock.classList.toggle("btn-fab-unlocked", !fabPositionLocked);
+    }
+    if (fabDragHint) {
+      fabDragHint.textContent = fabPositionLocked
+        ? 'Position is locked. Click "🔒 Locked" above to unlock and drag the + button on LinkedIn.'
+        : 'Unlocked! Drag & drop the + button anywhere on LinkedIn, then click "🔓 Unlocked" to lock it.';
+    }
+  }
+
+  function updateLockTimerUI() {
+    const now = Date.now();
+    const banners = [reviewOpenLockBanner, settingsLockStatus].filter(Boolean);
+
+    if (openLockUntil > now) {
+      const remainingText = formatRemainingTime(openLockUntil - now);
+      const msg = `🔒 Locked for ${remainingText} — both opening profiles and sending requests are paused.`;
+      banners.forEach((el) => {
+        el.textContent = msg;
+        el.classList.remove("hidden");
+      });
+      if (emergencyLockBadge) {
+        emergencyLockBadge.textContent = `🔒 ${remainingText}`;
+        emergencyLockBadge.classList.add("cap-reached");
+      }
+      if (btnReviewPrev) btnReviewPrev.disabled = true;
+      if (btnReviewNext) btnReviewNext.disabled = true;
+      if (btnReviewConnect) btnReviewConnect.disabled = true;
+      if (!lockCountdownTimer) {
+        lockCountdownTimer = setInterval(updateLockTimerUI, 1000);
+      }
+      return;
+    }
+
+    if (lockCountdownTimer) {
+      clearInterval(lockCountdownTimer);
+      lockCountdownTimer = null;
+    }
+
+    if (openLockUntil > 0 && openLockUntil <= now) {
+      openLockUntil = 0;
+      profilesOpenedCount = 0;
+      requestsSentCount = 0;
+      chrome.storage.local.set({ openLockUntil: 0, profilesOpenedCount: 0, requestsSentCount: 0 });
+      updateCapAndNoteUI();
+      showToast("Cooldown finished! Open & Request limits reset.");
+    }
+
+    if (emergencyLockBadge) {
+      emergencyLockBadge.textContent = "🔓 Unlocked";
+      emergencyLockBadge.classList.remove("cap-reached");
+    }
+    if (btnReviewPrev) btnReviewPrev.disabled = currentProfiles.length === 0 || activeReviewIndex <= 0;
+    if (btnReviewNext) btnReviewNext.disabled = currentProfiles.length === 0;
+    if (btnReviewConnect && !isSendingConnection) {
+      btnReviewConnect.disabled = false;
+    }
+
+    banners.forEach((el) => {
+      el.classList.add("hidden");
+      el.textContent = "";
+    });
+    if (emergencyUnlockError && openLockUntil <= now) {
+      emergencyUnlockError.classList.add("hidden");
+      emergencyUnlockError.textContent = "";
+    }
+  }
+
   function canOpenAnotherProfile() {
-    if (openCap > 0 && profilesOpenedCount >= openCap) {
-      const msg = `Profile Open Cap reached (${profilesOpenedCount}/${openCap}). Increase Open Cap or click Reset.`;
+    const now = Date.now();
+    if (openLockUntil > now) {
+      const remainingText = formatRemainingTime(openLockUntil - now);
+      const msg = `Profile opening locked for ${remainingText} (Requests still allowed).`;
       setConnectStatus(msg, "warn");
       showToast(msg);
+      updateLockTimerUI();
+      return false;
+    }
+
+    if (openLockUntil > 0 && openLockUntil <= now) {
+      openLockUntil = 0;
+      profilesOpenedCount = 0;
+      chrome.storage.local.set({ openLockUntil: 0, profilesOpenedCount: 0 });
+      updateCapAndNoteUI();
+      updateLockTimerUI();
+    }
+
+    if (openCap > 0 && profilesOpenedCount >= openCap) {
+      if (openLockMinutes > 0) {
+        openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+        chrome.storage.local.set({ openLockUntil: openLockUntil });
+        updateLockTimerUI();
+        const msg = `Open limit (${openCap}) reached! Locked for ${openLockMinutes} min (Requests still allowed).`;
+        setConnectStatus(msg, "warn");
+        showToast(msg);
+      } else {
+        const msg = `Profile Open Cap reached (${profilesOpenedCount}/${openCap}). Increase Open Cap or click Reset.`;
+        setConnectStatus(msg, "warn");
+        showToast(msg);
+      }
       return false;
     }
     return true;
@@ -499,8 +917,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
   function recordProfileOpened() {
     profilesOpenedCount++;
-    chrome.storage.local.set({ profilesOpenedCount: profilesOpenedCount });
+    const updates = { profilesOpenedCount: profilesOpenedCount };
+    if (openCap > 0 && profilesOpenedCount >= openCap && openLockMinutes > 0) {
+      openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+      updates.openLockUntil = openLockUntil;
+      showToast(`Opened ${openCap} profiles — open locked for ${openLockMinutes} min.`);
+    }
+    chrome.storage.local.set(updates);
     updateCapAndNoteUI();
+    updateLockTimerUI();
   }
 
   inputRequestCap.addEventListener("input", () => {
@@ -529,20 +954,113 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   inputOpenCap.addEventListener("blur", () => {
-    openCap = normalizePositiveInt(inputOpenCap.value, 0, 0, 1000);
+    openCap = normalizePositiveInt(inputOpenCap.value, 50, 0, 1000);
     inputOpenCap.value = openCap;
     chrome.storage.local.set({ openCap: openCap });
     updateCapAndNoteUI();
+  });
+
+  if (inputLockMinutes) {
+    inputLockMinutes.addEventListener("input", () => {
+      const val = parseInt(inputLockMinutes.value, 10);
+      if (!isNaN(val)) {
+        openLockMinutes = Math.min(1440, Math.max(0, val));
+        chrome.storage.local.set({ openLockMinutes: openLockMinutes });
+      }
+    });
+
+    inputLockMinutes.addEventListener("blur", () => {
+      openLockMinutes = normalizePositiveInt(inputLockMinutes.value, 90, 0, 1440);
+      inputLockMinutes.value = openLockMinutes;
+      chrome.storage.local.set({ openLockMinutes: openLockMinutes });
+    });
+  }
+
+  if (chkLockOnRequestCap) {
+    chkLockOnRequestCap.addEventListener("change", () => {
+      lockOnRequestCap = chkLockOnRequestCap.checked;
+      chrome.storage.local.set({ lockOnRequestCap: lockOnRequestCap });
+    });
+  }
+
+  if (chkFloatingBtnEnabled) {
+    chkFloatingBtnEnabled.addEventListener("change", () => {
+      floatingBtnEnabled = chkFloatingBtnEnabled.checked;
+      chrome.storage.local.set({ floatingBtnEnabled: floatingBtnEnabled });
+    });
+  }
+
+  if (btnToggleFabLock) {
+    btnToggleFabLock.addEventListener("click", () => {
+      fabPositionLocked = !fabPositionLocked;
+      chrome.storage.local.set({ fabPositionLocked: fabPositionLocked });
+      updateFabLockUI();
+      showToast(
+        fabPositionLocked
+          ? "🔒 Floating + button position locked!"
+          : "🔓 Floating + button unlocked — drag it on LinkedIn!"
+      );
+    });
+  }
+
+  if (inputFabRight) {
+    inputFabRight.addEventListener("input", () => {
+      const val = parseInt(inputFabRight.value, 10);
+      if (!isNaN(val)) {
+        fabRightPx = Math.min(1000, Math.max(0, val));
+        chrome.storage.local.set({ fabRightPx: fabRightPx });
+      }
+    });
+    inputFabRight.addEventListener("blur", () => {
+      fabRightPx = normalizePositiveInt(inputFabRight.value, 38, 0, 1000);
+      inputFabRight.value = fabRightPx;
+      chrome.storage.local.set({ fabRightPx: fabRightPx });
+    });
+  }
+
+  if (inputFabBottom) {
+    inputFabBottom.addEventListener("input", () => {
+      const val = parseInt(inputFabBottom.value, 10);
+      if (!isNaN(val)) {
+        fabBottomPx = Math.min(1000, Math.max(0, val));
+        chrome.storage.local.set({ fabBottomPx: fabBottomPx });
+      }
+    });
+    inputFabBottom.addEventListener("blur", () => {
+      fabBottomPx = normalizePositiveInt(inputFabBottom.value, 57, 0, 1000);
+      inputFabBottom.value = fabBottomPx;
+      chrome.storage.local.set({ fabBottomPx: fabBottomPx });
+    });
+  }
+
+  const noteTypingIndicator = document.getElementById("note-typing-indicator");
+  let noteTypingTimer = null;
+
+  function triggerTypingAnimation(el, indicatorEl = null) {
+    if (!el) return;
+    el.classList.add("is-typing");
+    if (indicatorEl) indicatorEl.classList.remove("hidden");
+    clearTimeout(el.__typingTimer);
+    el.__typingTimer = setTimeout(() => {
+      el.classList.remove("is-typing");
+      if (indicatorEl) indicatorEl.classList.add("hidden");
+    }, 700);
+  }
+
+  [postUrlInput, searchFilter, contactsSearchFilter].forEach((inputEl) => {
+    if (inputEl) {
+      inputEl.addEventListener("input", () => triggerTypingAnimation(inputEl));
+    }
   });
 
   customConnectNote.addEventListener("input", () => {
     customNote = customConnectNote.value;
     chrome.storage.local.set({ customConnectNote: customNote });
     updateCapAndNoteUI();
+    triggerTypingAnimation(customConnectNote, noteTypingIndicator);
   });
 
-  btnInsertNameToken.addEventListener("click", () => {
-    const token = "{name}";
+  function insertNoteToken(token) {
     const start = customConnectNote.selectionStart ?? customConnectNote.value.length;
     const end = customConnectNote.selectionEnd ?? customConnectNote.value.length;
     const currentVal = customConnectNote.value;
@@ -554,15 +1072,89 @@ document.addEventListener("DOMContentLoaded", () => {
     customConnectNote.setSelectionRange(newPos, newPos);
     chrome.storage.local.set({ customConnectNote: customNote });
     updateCapAndNoteUI();
-  });
+  }
 
-  btnResetCaps.addEventListener("click", () => {
+  btnInsertNameToken.addEventListener("click", () => insertNoteToken("{name}"));
+  if (btnInsertFullNameToken) {
+    btnInsertFullNameToken.addEventListener("click", () => insertNoteToken("{fullName}"));
+  }
+
+  function handleEmergencyUnlock() {
+    if (!inputEmergencyPassword) return;
+    const entered = inputEmergencyPassword.value;
+    if (entered !== EMERGENCY_UNLOCK_PASSWORD) {
+      if (emergencyUnlockError) {
+        emergencyUnlockError.textContent = "❌ Incorrect emergency password.";
+        emergencyUnlockError.classList.remove("hidden");
+      }
+      inputEmergencyPassword.focus();
+      inputEmergencyPassword.select();
+      return;
+    }
+
     requestsSentCount = 0;
     profilesOpenedCount = 0;
-    chrome.storage.local.set({ requestsSentCount: 0, profilesOpenedCount: 0 }, () => {
+    openLockUntil = 0;
+    capsLocked = false;
+    inputEmergencyPassword.value = "";
+    if (emergencyUnlockError) {
+      emergencyUnlockError.classList.add("hidden");
+      emergencyUnlockError.textContent = "";
+    }
+    chrome.storage.local.set(
+      { requestsSentCount: 0, profilesOpenedCount: 0, openLockUntil: 0, capsLocked: false },
+      () => {
+        updateCapsLockUI();
+        updateCapAndNoteUI();
+        updateLockTimerUI();
+        setConnectStatus("", "ok");
+        showToast("🔓 Emergency unlock successful! Limits & timer unlocked.");
+      }
+    );
+  }
+
+  if (btnLockCaps) {
+    btnLockCaps.addEventListener("click", () => {
+      capsLocked = true;
+      chrome.storage.local.set({ capsLocked: true });
+      updateCapsLockUI();
+      showToast("🔒 Limits & timer locked!");
+    });
+  }
+
+  if (btnEmergencyUnlock) {
+    btnEmergencyUnlock.addEventListener("click", handleEmergencyUnlock);
+  }
+  if (inputEmergencyPassword) {
+    inputEmergencyPassword.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        handleEmergencyUnlock();
+      }
+    });
+  }
+
+  btnResetCaps.addEventListener("click", () => {
+    if (openLockUntil > Date.now()) {
+      switchTab("settings");
+      updateLockTimerUI();
+      if (emergencyUnlockError) {
+        emergencyUnlockError.textContent = "🔒 Locked! Enter emergency password to unlock early.";
+        emergencyUnlockError.classList.remove("hidden");
+      }
+      if (inputEmergencyPassword) inputEmergencyPassword.focus();
+      showToast("Enter emergency password in Settings to unlock early.");
+      return;
+    }
+
+    requestsSentCount = 0;
+    profilesOpenedCount = 0;
+    openLockUntil = 0;
+    chrome.storage.local.set({ requestsSentCount: 0, profilesOpenedCount: 0, openLockUntil: 0 }, () => {
       updateCapAndNoteUI();
+      updateLockTimerUI();
       setConnectStatus("", "ok");
-      showToast("Session counters reset!");
+      showToast("Session counters & lock timer reset!");
     });
   });
 
@@ -796,14 +1388,27 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   function validateNoteAndCap() {
+    if (openLockUntil > Date.now()) {
+      const remainingText = formatRemainingTime(openLockUntil - Date.now());
+      const lockMsg = `🔒 Locked for ${remainingText}. Enter emergency password in Settings to unlock.`;
+      setConnectStatus(lockMsg, "warn");
+      showToast(lockMsg);
+      updateLockTimerUI();
+      return null;
+    }
     const noteText = (customConnectNote.value || "").trim();
-    if (!noteText) {
-      setConnectStatus("Please write a custom note first — all requests must send with a note.", "err");
-      showToast("Custom note is required! Write it in Profiles tab.");
+    if (globalSendWithNote && !noteText) {
+      setConnectStatus("Please write a custom note first or switch to Without Note in Settings.", "err");
+      showToast("Custom note is required!");
       return null;
     }
     if (requestCap > 0 && requestsSentCount >= requestCap) {
-      const capMsg = `Request cap reached (${requestsSentCount}/${requestCap}). Increase cap or Reset.`;
+      if (openLockMinutes > 0) {
+        openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+        chrome.storage.local.set({ openLockUntil: openLockUntil });
+        updateLockTimerUI();
+      }
+      const capMsg = `Request cap reached (${requestsSentCount}/${requestCap}). Locked for ${openLockMinutes} min.`;
       setConnectStatus(capMsg, "warn");
       showToast(capMsg);
       return null;
@@ -821,10 +1426,19 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  function cleanNonEmailLinks(rawPortfolio) {
+    if (!rawPortfolio || typeof rawPortfolio !== "string") return "";
+    return rawPortfolio
+      .split(",")
+      .map((u) => u.trim())
+      .filter((u) => u && !u.includes("@") && !/^mailto:/i.test(u))
+      .join(", ");
+  }
+
   function upsertSavedContact(contactInfo, fallbackName = "") {
     if (!contactInfo || !contactInfo.linkedinId) return false;
     const phoneNumber = (contactInfo.phoneNumber || "").trim();
-    const portfolioUrl = (contactInfo.portfolioUrl || "").trim();
+    const portfolioUrl = cleanNonEmailLinks(contactInfo.portfolioUrl || "");
     if (!phoneNumber && !portfolioUrl) return false;
 
     const idKey = contactInfo.linkedinId.toLowerCase();
@@ -860,7 +1474,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ensureContentScriptInjected(tabId, () => {
       chrome.tabs.sendMessage(
         tabId,
-        { action: "SEND_CONNECTION_REQUEST", note: noteText },
+        { action: "SEND_CONNECTION_REQUEST", note: noteText, withNote: globalSendWithNote },
         (res) => {
           setConnectButtonsBusy(false, activeListBtn);
 
@@ -874,7 +1488,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
           if (res && res.success) {
             requestsSentCount++;
-            chrome.storage.local.set({ requestsSentCount: requestsSentCount });
+            const reqUpdates = { requestsSentCount: requestsSentCount };
+            if (
+              lockOnRequestCap &&
+              requestCap > 0 &&
+              requestsSentCount >= requestCap &&
+              openLockMinutes > 0 &&
+              openLockUntil <= Date.now()
+            ) {
+              openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+              reqUpdates.openLockUntil = openLockUntil;
+              updateLockTimerUI();
+            }
+            chrome.storage.local.set(reqUpdates);
 
             const contactInfo = res.contactInfo || {};
             let matchedProfileName = res.profileName || "";
@@ -1605,11 +2231,29 @@ document.addEventListener("DOMContentLoaded", () => {
         ? new Date(contact.savedAt).toLocaleString()
         : "";
 
+      const portfolioLinks = cleanNonEmailLinks(contact.portfolioUrl || "")
+        .split(",")
+        .map((u) => u.trim())
+        .filter(Boolean);
+      const profileHref =
+        contact.profileUrl || `https://www.linkedin.com/in/${contact.linkedinId}/`;
+
+      const portfolioRowsHtml = portfolioLinks
+        .map(
+          (link) => `
+          <div class="contact-detail-row">
+            <span>🌐</span>
+            <a class="contact-detail-value contact-detail-link" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(link)}">${escapeHtml(link)}</a>
+            <button class="btn-text btn-copy-portfolio" data-link="${escapeHtml(link)}" title="Copy link">Copy</button>
+          </div>`
+        )
+        .join("");
+
       li.innerHTML = `
         <div class="contact-card-header">
           <div class="contact-card-title">
-            <span class="contact-card-name" title="${escapeHtml(contact.name || contact.linkedinId)}">${escapeHtml(contact.name || contact.linkedinId)}</span>
-            <span class="id-chip" title="Click to copy LinkedIn ID">@${escapeHtml(contact.linkedinId)}</span>
+            <span class="contact-card-name" style="cursor:pointer" title="Open LinkedIn profile">${escapeHtml(contact.name || contact.linkedinId)}</span>
+            <span class="id-chip" title="Open LinkedIn profile">@${escapeHtml(contact.linkedinId)}</span>
           </div>
           <div class="contact-card-actions">
             <button class="tool-btn btn-open-contact-profile" title="Open LinkedIn profile">🌐</button>
@@ -1624,19 +2268,16 @@ document.addEventListener("DOMContentLoaded", () => {
               </div>`
           : ""
         }
-        ${contact.portfolioUrl
-          ? `<div class="contact-detail-row">
-                <span>🌐</span>
-                <a class="contact-detail-value contact-detail-link" href="${escapeHtml(contact.portfolioUrl.split(",")[0].trim())}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(contact.portfolioUrl)}">${escapeHtml(contact.portfolioUrl)}</a>
-                <button class="btn-text btn-copy-portfolio" title="Copy portfolio URL">Copy</button>
-              </div>`
-          : ""
-        }
+        ${portfolioRowsHtml}
         ${formattedDate ? `<div class="contact-card-meta">Saved ${escapeHtml(formattedDate)}</div>` : ""}
       `;
 
+      li.querySelector(".contact-card-name").addEventListener("click", () => {
+        openInCurrentTab(profileHref);
+      });
+
       li.querySelector(".id-chip").addEventListener("click", () => {
-        copyToClipboard(contact.linkedinId, `Copied ID: ${contact.linkedinId}`);
+        openInCurrentTab(profileHref);
       });
 
       li.querySelector(".btn-open-contact-profile").addEventListener("click", () => {
@@ -1663,12 +2304,12 @@ document.addEventListener("DOMContentLoaded", () => {
         });
       }
 
-      const copyPortBtn = li.querySelector(".btn-copy-portfolio");
-      if (copyPortBtn) {
+      li.querySelectorAll(".btn-copy-portfolio").forEach((copyPortBtn) => {
         copyPortBtn.addEventListener("click", () => {
-          copyToClipboard(contact.portfolioUrl, `Copied portfolio: ${contact.portfolioUrl}`);
+          const link = copyPortBtn.getAttribute("data-link") || "";
+          copyToClipboard(link, `Copied link: ${link}`);
         });
-      }
+      });
 
       contactsList.appendChild(li);
     });
@@ -1945,4 +2586,566 @@ document.addEventListener("DOMContentLoaded", () => {
       URL.revokeObjectURL(url);
     }, 200);
   }
+
+  // ==========================================
+  // LINKEDIN SEARCH BUILDER (PROFILES & HIRING POSTS)
+  // ==========================================
+  (function initLinkedInSearchBuilder() {
+    const btnModePeople = document.getElementById("btn-mode-people");
+    const btnModePosts = document.getElementById("btn-mode-posts");
+    const peoplePanel = document.getElementById("search-people-panel");
+    const postsPanel = document.getElementById("search-posts-panel");
+    const btnSearchReset = document.getElementById("btn-search-reset");
+
+    if (!btnModePeople || !btnModePosts || !peoplePanel || !postsPanel) return;
+
+    // People inputs
+    const spRole = document.getElementById("sp-role");
+    const spSkills = document.getElementById("sp-skills");
+    const spCompany = document.getElementById("sp-company");
+    const spExtra = document.getElementById("sp-extra");
+    const spColleges = document.getElementById("sp-colleges");
+    const spGradFrom = document.getElementById("sp-grad-from");
+    const spGradTo = document.getElementById("sp-grad-to");
+    const spUsRegion = document.getElementById("sp-us-region");
+    const spCustomLocation = document.getElementById("sp-custom-location");
+    const spDeg1 = document.getElementById("sp-deg-1");
+    const spDeg2 = document.getElementById("sp-deg-2");
+    const spDeg3 = document.getElementById("sp-deg-3");
+    const spOpenWork = document.getElementById("sp-open-work");
+    const spQueryPreview = document.getElementById("sp-query-preview");
+    const btnSpOpen = document.getElementById("btn-sp-open");
+    const btnSpScan = document.getElementById("btn-sp-scan");
+    const btnSpCopy = document.getElementById("btn-sp-copy");
+
+    // Posts inputs
+    const postRole = document.getElementById("post-role");
+    const postSkills = document.getElementById("post-skills");
+    const postWorkType = document.getElementById("post-work-type");
+    const postExpLevel = document.getElementById("post-exp-level");
+    const postUsRegion = document.getElementById("post-us-region");
+    const postCustomRegion = document.getElementById("post-custom-region");
+    const postDatePosted = document.getElementById("post-date-posted");
+    const postSortBy = document.getElementById("post-sort-by");
+    const postQueryPreview = document.getElementById("post-query-preview");
+    const btnPostOpen = document.getElementById("btn-post-open");
+    const btnPostCopy = document.getElementById("btn-post-copy");
+
+    let activeIntentChip = "hiring";
+
+    function quoteOrGroup(items) {
+      const clean = items.map((s) => s.trim()).filter(Boolean);
+      if (clean.length === 0) return "";
+      if (clean.length === 1) return clean[0].includes(" ") ? `"${clean[0]}"` : clean[0];
+      return `(${clean.map((x) => (x.includes(" ") ? `"${x}"` : x)).join(" OR ")})`;
+    }
+
+    function buildPeopleSearch() {
+      const parts = [];
+      const roleVal = (spRole.value || "").trim();
+      if (roleVal) parts.push(roleVal.includes(" ") ? `"${roleVal}"` : roleVal);
+
+      const skills = (spSkills.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (skills.length > 0) parts.push(skills.map((s) => (s.includes(" ") ? `"${s}"` : s)).join(" AND "));
+
+      const companyVal = (spCompany.value || "").trim();
+      if (companyVal) parts.push(companyVal.includes(" ") ? `"${companyVal}"` : companyVal);
+
+      const colleges = (spColleges.value || "")
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (colleges.length > 0) parts.push(quoteOrGroup(colleges));
+
+      const fromYr = parseInt(spGradFrom.value, 10);
+      const toYr = parseInt(spGradTo.value, 10);
+      if (!isNaN(fromYr) || !isNaN(toYr)) {
+        const start = !isNaN(fromYr) ? fromYr : toYr;
+        const end = !isNaN(toYr) ? toYr : fromYr;
+        const lo = Math.min(start, end);
+        const hi = Math.max(start, end);
+        const years = [];
+        for (let y = lo; y <= Math.min(hi, lo + 15); y++) {
+          years.push(`"${y}"`);
+        }
+        if (years.length > 0) parts.push(`(${years.join(" OR ")})`);
+      }
+
+      if (spOpenWork && spOpenWork.checked) {
+        parts.push(`("Open to work" OR "seeking opportunities")`);
+      }
+
+      const extraVal = (spExtra.value || "").trim();
+      if (extraVal) parts.push(extraVal);
+
+      const regionVal = spUsRegion ? spUsRegion.value : "";
+      if (regionVal === "remote") parts.push(`"Remote"`);
+
+      const customLoc = (spCustomLocation.value || "").trim();
+      if (customLoc) parts.push(customLoc.includes(" ") ? `"${customLoc}"` : customLoc);
+
+      const keywords = parts.join(" ");
+      const params = new URLSearchParams();
+      if (keywords) params.set("keywords", keywords);
+      params.set("origin", "FACETED_SEARCH");
+
+      if (regionVal && regionVal !== "remote") {
+        params.set("geoUrn", `["${regionVal}"]`);
+      }
+
+      const degrees = [];
+      if (spDeg1 && spDeg1.checked) degrees.push(`"F"`);
+      if (spDeg2 && spDeg2.checked) degrees.push(`"S"`);
+      if (spDeg3 && spDeg3.checked) degrees.push(`"O"`);
+      if (degrees.length > 0 && degrees.length < 3) {
+        params.set("network", `[${degrees.join(",")}]`);
+      }
+
+      const url = `https://www.linkedin.com/search/results/people/?${params.toString()}`;
+      if (spQueryPreview) {
+        spQueryPreview.textContent = keywords || "(Set role, college, class range, or location)";
+      }
+      return url;
+    }
+
+    function buildPostsSearch() {
+      const parts = [];
+      if (activeIntentChip) {
+        parts.push(activeIntentChip.includes(" ") ? `"${activeIntentChip}"` : activeIntentChip);
+      }
+
+      const roleVal = (postRole.value || "").trim();
+      if (roleVal) parts.push(roleVal.includes(" ") ? `"${roleVal}"` : roleVal);
+
+      const skills = (postSkills.value || "").split(",").map((s) => s.trim()).filter(Boolean);
+      if (skills.length > 0) parts.push(skills.map((s) => (s.includes(" ") ? `"${s}"` : s)).join(" AND "));
+
+      const workType = postWorkType ? postWorkType.value : "";
+      if (workType) parts.push(`"${workType}"`);
+
+      const expLevel = postExpLevel ? postExpLevel.value : "";
+      if (expLevel) parts.push(`"${expLevel}"`);
+
+      const usRegion = postUsRegion ? postUsRegion.value : "";
+      if (usRegion) {
+        parts.push(usRegion.includes(" OR ") ? `(${usRegion})` : `"${usRegion}"`);
+      }
+
+      const customReg = (postCustomRegion.value || "").trim();
+      if (customReg) parts.push(customReg.includes(" ") ? `"${customReg}"` : customReg);
+
+      const keywords = parts.join(" ");
+      const params = new URLSearchParams();
+      if (keywords) params.set("keywords", keywords);
+      params.set("origin", "FACETED_SEARCH");
+
+      if (postDatePosted && postDatePosted.value) {
+        params.set("datePosted", `"${postDatePosted.value}"`);
+      }
+      if (postSortBy && postSortBy.value) {
+        params.set("sortBy", `"${postSortBy.value}"`);
+      }
+
+      const url = `https://www.linkedin.com/search/results/content/?${params.toString()}`;
+      if (postQueryPreview) {
+        postQueryPreview.textContent = keywords || "(Set hiring intent, role, or US region)";
+      }
+      return url;
+    }
+
+    function setSearchMode(mode) {
+      const isPeople = mode === "people";
+      btnModePeople.classList.toggle("active", isPeople);
+      btnModePosts.classList.toggle("active", !isPeople);
+      peoplePanel.classList.toggle("hidden", !isPeople);
+      postsPanel.classList.toggle("hidden", isPeople);
+    }
+
+    btnModePeople.addEventListener("click", () => setSearchMode("people"));
+    btnModePosts.addEventListener("click", () => setSearchMode("posts"));
+
+    document.querySelectorAll("#people-role-chips .search-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll("#people-role-chips .search-chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        spRole.value = chip.getAttribute("data-value") || "";
+        buildPeopleSearch();
+      });
+    });
+
+    document.querySelectorAll("#posts-intent-chips .search-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.querySelectorAll("#posts-intent-chips .search-chip").forEach((c) => c.classList.remove("active"));
+        chip.classList.add("active");
+        activeIntentChip = chip.getAttribute("data-value") || "hiring";
+        buildPostsSearch();
+      });
+    });
+
+    [spRole, spSkills, spCompany, spExtra, spColleges, spGradFrom, spGradTo, spUsRegion, spCustomLocation, spDeg1, spDeg2, spDeg3, spOpenWork]
+      .filter(Boolean)
+      .forEach((el) => {
+        el.addEventListener("input", buildPeopleSearch);
+        el.addEventListener("change", buildPeopleSearch);
+      });
+
+    [postRole, postSkills, postWorkType, postExpLevel, postUsRegion, postCustomRegion, postDatePosted, postSortBy]
+      .filter(Boolean)
+      .forEach((el) => {
+        el.addEventListener("input", buildPostsSearch);
+        el.addEventListener("change", buildPostsSearch);
+      });
+
+    const btnSlidePrev = document.getElementById("btn-slide-prev");
+    const btnSlideNext = document.getElementById("btn-slide-next");
+    const sliderSlideTitle = document.getElementById("slider-slide-title");
+    const sliderDots = document.querySelectorAll(".slider-dot");
+    const searchSlide1 = document.getElementById("search-slide-1");
+    const searchSlide2 = document.getElementById("search-slide-2");
+
+    const spProgressRingFill = document.getElementById("sp-progress-ring-fill");
+    const spRingCount = document.getElementById("sp-ring-count");
+    const spRingPct = document.getElementById("sp-ring-pct");
+    const spSkipCount = document.getElementById("sp-skip-count");
+    const spCustomNote = document.getElementById("sp-custom-note");
+    const spNoteCharCount = document.getElementById("sp-note-char-count");
+    const spNoteTypingIndicator = document.getElementById("sp-note-typing-indicator");
+    const btnSpInsertName = document.getElementById("btn-sp-insert-name");
+    const chkSpSendWithNote = document.getElementById("chk-sp-send-with-note");
+
+    function syncSpNoteUI(val) {
+      const text = typeof val === "string" ? val : "";
+      if (spCustomNote && document.activeElement !== spCustomNote && spCustomNote.value !== text) {
+        spCustomNote.value = text;
+      }
+      if (spNoteCharCount) {
+        spNoteCharCount.textContent = `${text.length} / 300`;
+        spNoteCharCount.classList.toggle("near-limit", text.length > 200);
+      }
+    }
+
+    chrome.storage.local.get(["customConnectNote"], (res) => {
+      syncSpNoteUI(typeof res.customConnectNote === "string" ? res.customConnectNote : customNote);
+    });
+
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === "local" && changes.customConnectNote !== undefined) {
+        syncSpNoteUI(
+          typeof changes.customConnectNote.newValue === "string"
+            ? changes.customConnectNote.newValue
+            : DEFAULT_CONNECT_NOTE
+        );
+      }
+    });
+
+    if (spCustomNote) {
+      spCustomNote.addEventListener("input", () => {
+        customNote = spCustomNote.value;
+        chrome.storage.local.set({ customConnectNote: customNote });
+        syncSpNoteUI(customNote);
+        updateCapAndNoteUI();
+        triggerTypingAnimation(spCustomNote, spNoteTypingIndicator);
+      });
+    }
+
+    if (btnSpInsertName && spCustomNote) {
+      btnSpInsertName.addEventListener("click", () => {
+        const token = "{name}";
+        const start = spCustomNote.selectionStart ?? spCustomNote.value.length;
+        const end = spCustomNote.selectionEnd ?? spCustomNote.value.length;
+        const nextVal = (spCustomNote.value.slice(0, start) + token + spCustomNote.value.slice(end)).slice(0, 300);
+        spCustomNote.value = nextVal;
+        customNote = nextVal;
+        spCustomNote.focus();
+        const newPos = Math.min(start + token.length, nextVal.length);
+        spCustomNote.setSelectionRange(newPos, newPos);
+        chrome.storage.local.set({ customConnectNote: customNote });
+        syncSpNoteUI(customNote);
+        updateCapAndNoteUI();
+      });
+    }
+
+    const spRunCapInput = document.getElementById("sp-run-cap");
+    const chkSpAutoNextPage = document.getElementById("chk-sp-auto-next-page");
+    const spRunCounterChip = document.getElementById("sp-run-counter-chip");
+
+    const btnSpAutoConnect = document.getElementById("btn-sp-auto-connect");
+    const btnSpPauseConnect = document.getElementById("btn-sp-pause-connect");
+    const btnSpStopConnect = document.getElementById("btn-sp-stop-connect");
+    const spAutoConnectStatus = document.getElementById("sp-auto-connect-status");
+
+    let activeSlideIndex = 0;
+    let searchRunCap = 15;
+    let searchRunSent = 0;
+    let isSearchPaused = false;
+    let activeSearchTabId = null;
+
+    const RING_CIRCUMFERENCE = 2 * Math.PI * 50; // r = 50 -> 314.16
+
+    function setSearchSlide(idx) {
+      activeSlideIndex = ((idx % 2) + 2) % 2;
+      if (searchSlide1) searchSlide1.classList.toggle("active", activeSlideIndex === 0);
+      if (searchSlide2) searchSlide2.classList.toggle("active", activeSlideIndex === 1);
+      if (sliderSlideTitle) {
+        sliderSlideTitle.textContent = activeSlideIndex === 0 ? "Auto Connect" : "Search Filters";
+      }
+      sliderDots.forEach((dot, i) => dot.classList.toggle("active", i === activeSlideIndex));
+    }
+
+    if (btnSlidePrev) btnSlidePrev.addEventListener("click", () => setSearchSlide(activeSlideIndex - 1));
+    if (btnSlideNext) btnSlideNext.addEventListener("click", () => setSearchSlide(activeSlideIndex + 1));
+    sliderDots.forEach((dot) => {
+      dot.addEventListener("click", () => {
+        const idx = parseInt(dot.getAttribute("data-slide"), 10) || 0;
+        setSearchSlide(idx);
+      });
+    });
+
+    function updateProgressRing(sent, cap) {
+      const safeCap = Math.max(1, cap || 15);
+      const safeSent = Math.max(0, sent || 0);
+      const pct = Math.min(100, Math.round((safeSent / safeCap) * 100));
+      if (spProgressRingFill) {
+        const offset = RING_CIRCUMFERENCE - (pct / 100) * RING_CIRCUMFERENCE;
+        spProgressRingFill.style.strokeDasharray = `${RING_CIRCUMFERENCE}`;
+        spProgressRingFill.style.strokeDashoffset = `${offset}`;
+      }
+      if (spRingCount) spRingCount.textContent = `${safeSent}`;
+      if (spRingPct) spRingPct.textContent = `${pct}%`;
+      if (spRunCounterChip) spRunCounterChip.textContent = `${safeSent} / ${safeCap}`;
+    }
+
+    if (spRunCapInput) {
+      chrome.storage.local.get(["searchRunCap"], (res) => {
+        if (res && typeof res.searchRunCap === "number") {
+          searchRunCap = normalizePositiveInt(res.searchRunCap, 15, 1, 50);
+          spRunCapInput.value = searchRunCap;
+        }
+        updateProgressRing(searchRunSent, searchRunCap);
+      });
+      spRunCapInput.addEventListener("input", () => {
+        const val = parseInt(spRunCapInput.value, 10);
+        if (!isNaN(val)) {
+          searchRunCap = Math.min(50, Math.max(1, val));
+          chrome.storage.local.set({ searchRunCap: searchRunCap });
+          updateProgressRing(searchRunSent, searchRunCap);
+        }
+      });
+      spRunCapInput.addEventListener("blur", () => {
+        searchRunCap = normalizePositiveInt(spRunCapInput.value, 15, 1, 50);
+        spRunCapInput.value = searchRunCap;
+        chrome.storage.local.set({ searchRunCap: searchRunCap });
+        updateProgressRing(searchRunSent, searchRunCap);
+      });
+    }
+
+    function setSearchConnectStatus(msg, level = "ok") {
+      if (!spAutoConnectStatus) return;
+      if (!msg) {
+        spAutoConnectStatus.classList.add("hidden");
+        spAutoConnectStatus.textContent = "";
+        spAutoConnectStatus.className = "review-connect-status hidden";
+      } else {
+        spAutoConnectStatus.textContent = msg;
+        spAutoConnectStatus.className = `review-connect-status status-${level}`;
+      }
+    }
+
+    function setSearchConnectBusy(busy) {
+      if (btnSpAutoConnect) btnSpAutoConnect.disabled = busy;
+      if (btnSpPauseConnect) {
+        btnSpPauseConnect.disabled = !busy;
+        if (!busy) {
+          isSearchPaused = false;
+          btnSpPauseConnect.textContent = "⏸ Pause";
+        }
+      }
+      if (btnSpStopConnect) btnSpStopConnect.disabled = !busy;
+      if (spRunCapInput) spRunCapInput.disabled = busy;
+    }
+
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (!msg || msg.action !== "SEARCH_CONNECT_PROGRESS") return;
+      searchRunSent = msg.sentInRun || 0;
+      updateProgressRing(searchRunSent, searchRunCap);
+      if (spSkipCount && typeof msg.skippedInRun === "number") {
+        spSkipCount.textContent = `${msg.skippedInRun}`;
+      }
+
+      if (!msg.done) {
+        setSearchConnectStatus(
+          `⏳ Sent ${searchRunSent}/${searchRunCap} — ${msg.personName}...`,
+          "warn"
+        );
+      } else {
+        setSearchConnectBusy(false);
+        if (msg.stoppedByCap) {
+          setSearchConnectStatus(msg.message || "Limit reached — locked.", "warn");
+          updateLockTimerUI();
+        } else if (msg.aborted) {
+          setSearchConnectStatus(`⏹ Stopped. Sent ${searchRunSent} request(s).`, "warn");
+        } else {
+          setSearchConnectStatus(`✅ Done! Sent ${searchRunSent} connection request(s).`, "ok");
+        }
+      }
+    });
+
+    if (btnSpAutoConnect) {
+      btnSpAutoConnect.addEventListener("click", () => {
+        const withNote = chkSpSendWithNote ? chkSpSendWithNote.checked : true;
+        if (openLockUntil > Date.now()) {
+          const remainingText = formatRemainingTime(openLockUntil - Date.now());
+          const lockMsg = `🔒 Locked for ${remainingText}. Enter emergency password in Settings to unlock.`;
+          setSearchConnectStatus(lockMsg, "warn");
+          showToast(lockMsg);
+          return;
+        }
+        if (requestCap > 0 && requestsSentCount >= requestCap) {
+          if (openLockMinutes > 0) {
+            openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+            chrome.storage.local.set({ openLockUntil: openLockUntil });
+            updateLockTimerUI();
+          }
+          setSearchConnectStatus(`Request cap reached (${requestsSentCount}/${requestCap}).`, "warn");
+          return;
+        }
+        const noteText = spCustomNote ? spCustomNote.value.trim() : (customConnectNote.value || "").trim();
+        if (withNote && !noteText) {
+          setSearchConnectStatus("Please write a custom note first or uncheck 'Send with note'.", "err");
+          if (spCustomNote) spCustomNote.focus();
+          return;
+        }
+
+        getActiveTab((tab) => {
+          if (!tab || !tab.url || !tab.url.includes("linkedin.com/search/results/people")) {
+            showToast("Open a LinkedIn People Search results page first!");
+            setSearchConnectStatus("Open a LinkedIn People Search page first.", "err");
+            return;
+          }
+          activeSearchTabId = tab.id;
+          searchRunSent = 0;
+          isSearchPaused = false;
+          if (spSkipCount) spSkipCount.textContent = "0";
+          updateProgressRing(0, searchRunCap);
+          setSearchConnectBusy(true);
+          setSearchConnectStatus(
+            withNote ? `⏳ Starting with note (0/${searchRunCap})...` : `⏳ Starting without note (0/${searchRunCap})...`,
+            "warn"
+          );
+
+          ensureContentScriptInjected(tab.id, () => {
+            const autoNextPage = chkSpAutoNextPage ? chkSpAutoNextPage.checked : true;
+            chrome.tabs.sendMessage(
+              tab.id,
+              {
+                action: "SEND_SEARCH_RESULTS_ONE_BY_ONE",
+                note: noteText,
+                withNote: withNote,
+                runCap: searchRunCap,
+                autoNextPage
+              },
+              (res) => {
+                setSearchConnectBusy(false);
+                if (chrome.runtime.lastError) {
+                  setSearchConnectStatus("Refresh LinkedIn search tab (F5) and retry.", "err");
+                  return;
+                }
+                if (res && !res.success && res.message) {
+                  setSearchConnectStatus(res.message, "warn");
+                }
+              }
+            );
+          });
+        });
+      });
+    }
+
+    if (btnSpPauseConnect) {
+      btnSpPauseConnect.addEventListener("click", () => {
+        if (!activeSearchTabId) return;
+        isSearchPaused = !isSearchPaused;
+        chrome.tabs.sendMessage(activeSearchTabId, {
+          action: isSearchPaused ? "PAUSE_SEARCH_CONNECT" : "RESUME_SEARCH_CONNECT"
+        });
+        btnSpPauseConnect.textContent = isSearchPaused ? "▶ Resume" : "⏸ Pause";
+        setSearchConnectStatus(
+          isSearchPaused
+            ? `⏸ Paused at ${searchRunSent}/${searchRunCap}.`
+            : `▶ Resuming (${searchRunSent}/${searchRunCap})...`,
+          "warn"
+        );
+      });
+    }
+
+    if (btnSpStopConnect) {
+      btnSpStopConnect.addEventListener("click", () => {
+        if (activeSearchTabId) {
+          chrome.tabs.sendMessage(activeSearchTabId, { action: "STOP_SEARCH_CONNECT" });
+        }
+        setSearchConnectBusy(false);
+        setSearchConnectStatus("⏹ Stopping after current request...", "warn");
+      });
+    }
+
+    btnSpOpen.addEventListener("click", () => openInCurrentTab(buildPeopleSearch()));
+    btnSpCopy.addEventListener("click", () => copyToClipboard(buildPeopleSearch(), "Copied Profile Search URL!"));
+
+    btnSpScan.addEventListener("click", () => {
+      getActiveTab((tab) => {
+        if (!tab || !tab.url || !tab.url.includes("linkedin.com")) {
+          showToast("Open a LinkedIn Search Results tab first!");
+          return;
+        }
+        ensureContentScriptInjected(tab.id, () => {
+          chrome.tabs.sendMessage(tab.id, { action: "EXTRACT_SEARCH_PROFILES" }, (res) => {
+            if (chrome.runtime.lastError || !res || !Array.isArray(res.profiles)) {
+              showToast("Refresh LinkedIn search tab (F5) and try again.");
+              return;
+            }
+            if (res.profiles.length === 0) {
+              showToast("No profile results found on this page.");
+              return;
+            }
+            currentProfiles = res.profiles;
+            activeReviewIndex = 0;
+            activePostUrl = tab.url;
+            chrome.storage.local.set(
+              { extractedProfiles: currentProfiles, activeReviewIndex: 0, activePostUrl: tab.url },
+              () => {
+                updateReviewerUI();
+                renderProfiles(getFilteredProfiles());
+                switchTab("extract");
+                showToast(`Imported ${res.profiles.length} profiles from search!`);
+              }
+            );
+          });
+        });
+      });
+    });
+
+    btnPostOpen.addEventListener("click", () => openInCurrentTab(buildPostsSearch()));
+    btnPostCopy.addEventListener("click", () => copyToClipboard(buildPostsSearch(), "Copied Hiring Posts URL!"));
+
+    if (btnSearchReset) {
+      btnSearchReset.addEventListener("click", () => {
+        [spRole, spSkills, spCompany, spExtra, spColleges, spGradFrom, spGradTo, spCustomLocation, postRole, postSkills, postCustomRegion]
+          .filter(Boolean)
+          .forEach((el) => (el.value = ""));
+        if (spUsRegion) spUsRegion.value = "103644278";
+        if (postUsRegion) postUsRegion.value = "United States";
+        if (postDatePosted) postDatePosted.value = "past-week";
+        if (postSortBy) postSortBy.value = "date_posted";
+        if (postWorkType) postWorkType.value = "";
+        if (postExpLevel) postExpLevel.value = "";
+        if (spOpenWork) spOpenWork.checked = false;
+        document.querySelectorAll("#people-role-chips .search-chip").forEach((c) => c.classList.remove("active"));
+        buildPeopleSearch();
+        buildPostsSearch();
+        showToast("Search filters cleared.");
+      });
+    }
+
+    buildPeopleSearch();
+    buildPostsSearch();
+  })();
 });
