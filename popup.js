@@ -3148,4 +3148,194 @@ document.addEventListener("DOMContentLoaded", () => {
     buildPeopleSearch();
     buildPostsSearch();
   })();
+
+  // ==========================================
+  // AUTO OPEN, MATCH & CONNECT (EXTRACTED / SEARCH IDs)
+  // ==========================================
+  (function initAutoMatchRunner() {
+    const amEduFromMonth = document.getElementById("am-edu-from-month");
+    const amEduFrom = document.getElementById("am-edu-from");
+    const amEduToMonth = document.getElementById("am-edu-to-month");
+    const amEduTo = document.getElementById("am-edu-to");
+    const btnAmStart = document.getElementById("btn-am-start");
+    const btnAmStop = document.getElementById("btn-am-stop");
+    const amStatus = document.getElementById("am-status");
+
+    if (!btnAmStart || !btnAmStop) return;
+
+    let isAutoMatchRunning = false;
+    let abortAutoMatch = false;
+
+    function setAmStatus(msg, level = "ok") {
+      if (!amStatus) return;
+      if (!msg) {
+        amStatus.classList.add("hidden");
+        amStatus.textContent = "";
+        amStatus.className = "review-connect-status hidden";
+      } else {
+        amStatus.textContent = msg;
+        amStatus.className = `review-connect-status status-${level}`;
+      }
+    }
+
+    function setAmBusy(busy) {
+      isAutoMatchRunning = busy;
+      btnAmStart.classList.toggle("hidden", busy);
+      btnAmStop.classList.toggle("hidden", !busy);
+      if (amEduFromMonth) amEduFromMonth.disabled = busy;
+      if (amEduFrom) amEduFrom.disabled = busy;
+      if (amEduToMonth) amEduToMonth.disabled = busy;
+      if (amEduTo) amEduTo.disabled = busy;
+    }
+
+    function openTabAndWait(tabId, url) {
+      return new Promise((resolve) => {
+        const listener = (updatedTabId, changeInfo) => {
+          if (updatedTabId === tabId && changeInfo.status === "complete") {
+            chrome.tabs.onUpdated.removeListener(listener);
+            setTimeout(() => resolve(true), 1400);
+          }
+        };
+        chrome.tabs.onUpdated.addListener(listener);
+        chrome.tabs.update(tabId, { url }, () => {
+          if (chrome.runtime.lastError) {
+            chrome.tabs.onUpdated.removeListener(listener);
+            resolve(false);
+          }
+        });
+      });
+    }
+
+    function evaluateTabProfile(tabId, options) {
+      return new Promise((resolve) => {
+        ensureContentScriptInjected(tabId, () => {
+          chrome.tabs.sendMessage(
+            tabId,
+            { action: "EVALUATE_AND_ACT_PROFILE", options },
+            (res) => {
+              if (chrome.runtime.lastError) {
+                resolve({ success: false, action: "error", message: chrome.runtime.lastError.message });
+              } else {
+                resolve(res || { success: false, action: "error" });
+              }
+            }
+          );
+        });
+      });
+    }
+
+    btnAmStop.addEventListener("click", () => {
+      abortAutoMatch = true;
+      setAmStatus("⏹ Stopping after current profile...", "warn");
+    });
+
+    btnAmStart.addEventListener("click", async () => {
+      if (isAutoMatchRunning) return;
+      if (!currentProfiles || currentProfiles.length === 0) {
+        showToast("No extracted IDs! Scan a search page or post first.");
+        return;
+      }
+
+      const noteText = (customConnectNote.value || "").trim();
+      if (globalSendWithNote && !noteText) {
+        setAmStatus("Write a custom note in Settings or switch to Without Note.", "err");
+        return;
+      }
+
+      const eduFromMonth = parseInt(amEduFromMonth ? amEduFromMonth.value : "1", 10) || 1;
+      const eduFrom = parseInt(amEduFrom ? amEduFrom.value : "2024", 10) || 2024;
+      const eduToMonth = parseInt(amEduToMonth ? amEduToMonth.value : "12", 10) || 12;
+      const eduTo = parseInt(amEduTo ? amEduTo.value : "2027", 10) || 2027;
+
+      const targetTab = await new Promise((resolve) => getActiveTab(resolve));
+      if (!targetTab || !targetTab.id) {
+        showToast("No active browser tab found.");
+        return;
+      }
+
+      abortAutoMatch = false;
+      setAmBusy(true);
+
+      let sentCount = 0;
+      let savedCount = 0;
+      let skippedCount = 0;
+
+      for (let i = activeReviewIndex; i < currentProfiles.length; i++) {
+        if (abortAutoMatch) break;
+        if (!canOpenAnotherProfile()) break;
+        if (requestCap > 0 && requestsSentCount >= requestCap) {
+          setAmStatus(`🔒 Request limit (${requestsSentCount}/${requestCap}) reached.`, "warn");
+          break;
+        }
+
+        activeReviewIndex = i;
+        const prof = currentProfiles[i];
+        if (!prof || !prof.profileUrl) continue;
+
+        updateReviewerUI();
+        setAmStatus(`🌐 Opening ${i + 1}/${currentProfiles.length}: ${prof.name || prof.id}...`, "warn");
+
+        const loaded = await openTabAndWait(targetTab.id, prof.profileUrl);
+        if (!loaded || abortAutoMatch) break;
+
+        recordProfileOpened();
+        prof.viewed = true;
+
+        setAmStatus(`🔍 Checking Location, Edu (${eduFromMonth}/${eduFrom}-${eduToMonth}/${eduTo}) & Featured...`, "warn");
+        const res = await evaluateTabProfile(targetTab.id, {
+          eduFrom,
+          eduFromMonth,
+          eduTo,
+          eduToMonth,
+          note: noteText,
+          withNote: globalSendWithNote
+        });
+
+        if (res && res.action === "connected") {
+          sentCount++;
+          requestsSentCount++;
+          const reqUpdates = { requestsSentCount };
+          if (
+            lockOnRequestCap &&
+            requestCap > 0 &&
+            requestsSentCount >= requestCap &&
+            openLockMinutes > 0 &&
+            openLockUntil <= Date.now()
+          ) {
+            openLockUntil = Date.now() + openLockMinutes * 60 * 1000;
+            reqUpdates.openLockUntil = openLockUntil;
+          }
+          chrome.storage.local.set(reqUpdates);
+          prof.connectionStatus = "sent";
+          if (res.contactInfo) {
+            if (res.contactInfo.phoneNumber) prof.phoneNumber = res.contactInfo.phoneNumber;
+            if (res.contactInfo.portfolioUrl) prof.portfolioUrl = res.contactInfo.portfolioUrl;
+            if (upsertSavedContact(res.contactInfo, prof.name)) savedCount++;
+          }
+          updateCapAndNoteUI();
+          updateLockTimerUI();
+          setAmStatus(`✅ Sent to ${prof.name || prof.id} (Edu: ${res.latestEndYear})`, "ok");
+        } else if (res && res.action === "saved_portfolio") {
+          if (res.contactInfo && upsertSavedContact(res.contactInfo, prof.name)) {
+            savedCount++;
+          }
+          skippedCount++;
+          setAmStatus(`💾 Saved portfolio for ${prof.name || prof.id} (Edu: ${res.latestEndYear ?? "N/A"})`, "ok");
+        } else {
+          skippedCount++;
+          setAmStatus(`⏭️ ${res && res.message ? res.message : "Skipped"}`, "warn");
+        }
+
+        saveProfilesAndSyncHistory({ activeReviewIndex: i });
+        const nextDelayMs = res && res.action === "connected" ? 2000 : 1000;
+        await new Promise((r) => setTimeout(r, nextDelayMs));
+      }
+
+      setAmBusy(false);
+      setAmStatus(
+        `Done! Sent: ${sentCount} | Saved: ${savedCount} | Skipped: ${skippedCount}`,
+        "ok"
+      );
+    });
+  })();
 });

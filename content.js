@@ -1212,6 +1212,12 @@
       };
     }
 
+    // Step 0: ALWAYS open Contact Info first before sending connection request
+    const contactInfo = await openAndExtractContactInfo(profileId, fullName);
+    await sleep(600);
+    scrollToProfileTopFast();
+    ({ h1, actions: topActions } = collectTopCardActions());
+
     for (const el of topActions) {
       const meta = getActionTextAndAria(el);
       if (isPendingMatch(meta)) {
@@ -1658,7 +1664,7 @@
     sendBtn.click();
 
     let sendErrorMsg = null;
-    for (let i = 0; i < 15; i++) {
+    for (let i = 0; i < 18; i++) {
       await sleep(250);
       const stillOpenModal = findVisibleModal();
       if (!stillOpenModal) break;
@@ -1667,6 +1673,13 @@
         sendErrorMsg = errEl.innerText.trim() || "LinkedIn returned an error when sending the invitation.";
         dismissModal(stillOpenModal);
         break;
+      }
+      // Fallback click once if modal stayed open after 1.5s without error
+      if (i === 6) {
+        const retryBtn = findSendBtn();
+        if (retryBtn && isElementEnabled(retryBtn)) {
+          retryBtn.click();
+        }
       }
     }
 
@@ -1680,14 +1693,15 @@
       };
     }
 
-    await sleep(800);
-    const contactInfo = await openAndExtractContactInfo(profileId, fullName);
+    // Wait 2 sec after request is sent before moving to the next part
+    await sleep(2000);
 
     const savedParts = [];
     if (contactInfo.phoneNumber) savedParts.push(`Phone: ${contactInfo.phoneNumber}`);
     if (contactInfo.portfolioUrl) savedParts.push(`Portfolio: ${contactInfo.portfolioUrl}`);
 
-    let statusDetailMsg = `Connection request sent with note (${methodUsed === "more_menu" ? "More menu" : "Connect button"}).`;
+    const noteModeLabel = withNote ? "with note" : "without note";
+    let statusDetailMsg = `Connection request sent ${noteModeLabel} (${methodUsed === "more_menu" ? "More menu" : "Connect button"}).`;
     if (contactInfo.opened) {
       statusDetailMsg +=
         savedParts.length > 0
@@ -2921,6 +2935,318 @@
     return { success: true, sentCount: sentInRun, skippedCount: skippedInRun };
   }
 
+  // ==========================================
+  // AUTO-MATCH PROFILE ENGINE (LOCATION -> EDUCATION -> FEATURED -> CONNECT)
+  // ==========================================
+  const US_STATE_NAMES = [
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado", "connecticut",
+    "delaware", "florida", "georgia", "hawaii", "idaho", "illinois", "indiana", "iowa",
+    "kansas", "kentucky", "louisiana", "maine", "maryland", "massachusetts", "michigan",
+    "minnesota", "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire",
+    "new jersey", "new mexico", "new york", "north carolina", "north dakota", "ohio",
+    "oklahoma", "oregon", "pennsylvania", "rhode island", "south carolina", "south dakota",
+    "tennessee", "texas", "utah", "vermont", "virginia", "washington", "west virginia",
+    "wisconsin", "wyoming", "district of columbia", "bay area", "silicon valley", "nyc"
+  ];
+  const US_STATE_ABBR_RE = /,\s*(AL|AK|AZ|AR|CA|CO|CT|DE|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY|DC)\b/;
+
+  function isUnitedStatesLocation(text) {
+    if (!text) return false;
+    const lower = text.toLowerCase();
+    if (lower.includes("united states") || /\busa\b/.test(lower) || /\bu\.s\.a?\b/.test(lower)) {
+      return true;
+    }
+    if (US_STATE_ABBR_RE.test(text)) return true;
+    return US_STATE_NAMES.some((st) => lower.includes(st));
+  }
+
+  function findProfileSectionByHeading(headingName) {
+    const target = headingName.toLowerCase();
+    const mainRoot = document.querySelector("main") || document.body;
+
+    // 1. Check LinkedIn anchor IDs (e.g. #education, #featured)
+    const anchor = document.getElementById(target);
+    if (anchor && mainRoot.contains(anchor)) {
+      const sec = closestDeep(anchor, "section, .artdeco-card");
+      if (sec) return sec;
+    }
+
+    // 2. Check section headings (including duplicate visually-hidden text like "Education Education")
+    const headings = queryAllDeep(mainRoot, "h2, h3, span").filter((el) => {
+      if (isExcludedContainer(el) || !isElementVisible(el)) return false;
+      const t = (el.innerText || "").replace(/\s+/g, " ").trim().toLowerCase();
+      return t === target || t === `${target} ${target}`;
+    });
+    for (const h of headings) {
+      const sec = closestDeep(h, "section, .artdeco-card");
+      if (sec) return sec;
+    }
+    return null;
+  }
+
+  function getTopCardLocationText() {
+    const { h1 } = collectTopCardActions();
+    const topCard = h1 ? closestDeep(h1, "section, .artdeco-card") : (document.querySelector("main") || document.body);
+    if (!topCard) return "";
+    const candidates = queryAllDeep(topCard, "span, div, p").filter((el) => {
+      if (!isElementVisible(el) || el.children.length > 0) return false;
+      const t = (el.innerText || "").replace(/\s+/g, " ").trim();
+      return t.length >= 4 && t.length <= 90 && (t.includes(",") || isUnitedStatesLocation(t));
+    });
+    const usMatch = candidates.find((el) => isUnitedStatesLocation(el.innerText || ""));
+    if (usMatch) return (usMatch.innerText || "").trim();
+    const locFallback = candidates.find((el) => {
+      const t = (el.innerText || "").toLowerCase();
+      return !t.includes("connection") && !t.includes("follower") && !t.includes("mutual");
+    });
+    return locFallback ? (locFallback.innerText || "").trim() : "";
+  }
+
+  const MONTH_MAP = {
+    jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3, apr: 4, april: 4,
+    may: 5, jun: 6, june: 6, jul: 7, july: 7, aug: 8, august: 8,
+    sep: 9, sept: 9, september: 9, oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12
+  };
+
+  function getLatestEducationEndDate(eduSection) {
+    if (!eduSection) return null;
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth() + 1;
+    const text = eduSection.innerText || "";
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    const entries = [];
+
+    const parseMonth = (str) => {
+      const m = str.match(/\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t|tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i);
+      return m ? (MONTH_MAP[m[1].toLowerCase()] || null) : null;
+    };
+
+    for (const line of lines) {
+      if (!/[-–—]/.test(line)) continue;
+      const parts = line.split(/[-–—]/);
+      if (parts.length < 2) continue;
+      const rightSide = parts[parts.length - 1].trim().toLowerCase();
+      if (rightSide.includes("present") || rightSide.includes("expected")) {
+        const yrMatch = rightSide.match(/\b(19\d{2}|20\d{2})\b/);
+        const mo = parseMonth(rightSide);
+        entries.push({
+          year: yrMatch ? parseInt(yrMatch[1], 10) : currentYear,
+          month: mo || currentMonth,
+          hasMonth: Boolean(mo || !yrMatch)
+        });
+      } else {
+        const yrMatch = rightSide.match(/\b(19\d{2}|20\d{2})\b/);
+        if (yrMatch) {
+          const mo = parseMonth(rightSide);
+          entries.push({
+            year: parseInt(yrMatch[1], 10),
+            month: mo || 12,
+            hasMonth: Boolean(mo)
+          });
+        }
+      }
+    }
+
+    if (entries.length === 0) {
+      const allYears = Array.from(text.matchAll(/\b(19\d{2}|20\d{2})\b/g)).map((m) => parseInt(m[1], 10));
+      if (allYears.length > 0) {
+        return { year: Math.max(...allYears), month: 12, hasMonth: false };
+      }
+      return null;
+    }
+
+    entries.sort((a, b) => (b.year * 12 + b.month) - (a.year * 12 + a.month));
+    return entries[0];
+  }
+
+  async function evaluateProfileAndAct(options = {}) {
+    const profileId = extractIdFromUrl(window.location.href);
+    if (!profileId || !/\/in\//i.test(window.location.pathname)) {
+      return { success: false, action: "not_profile", message: "Not a profile page." };
+    }
+
+    const highlightSectionBlue = (el) => {
+      if (!el) return () => {};
+      const prevOutline = el.style.outline;
+      const prevOutlineOffset = el.style.outlineOffset;
+      const prevBoxShadow = el.style.boxShadow;
+      const prevRadius = el.style.borderRadius;
+      const prevTransition = el.style.transition;
+      el.style.transition = "outline 0.2s ease, box-shadow 0.2s ease";
+      el.style.outline = "2.5px solid #0a66c2";
+      el.style.outlineOffset = "2px";
+      el.style.boxShadow = "0 0 0 4px rgba(10, 102, 194, 0.22)";
+      el.style.borderRadius = "10px";
+      return () => {
+        el.style.outline = prevOutline;
+        el.style.outlineOffset = prevOutlineOffset;
+        el.style.boxShadow = prevBoxShadow;
+        el.style.borderRadius = prevRadius;
+        el.style.transition = prevTransition;
+      };
+    };
+
+    const smoothScrollToY = (targetY) => {
+      try {
+        window.scrollTo({ top: targetY, behavior: "smooth" });
+      } catch (e) { }
+      const mainEl = document.querySelector("main") || document.body;
+      let cur = mainEl;
+      while (cur && cur !== document.documentElement) {
+        if (cur.scrollHeight > cur.clientHeight + 20) {
+          try {
+            cur.scrollTo({ top: targetY, behavior: "smooth" });
+          } catch (e) {
+            cur.scrollTop = targetY;
+          }
+        }
+        cur = cur.parentElement;
+      }
+    };
+
+    const getScrollHeight = () => {
+      const mainEl = document.querySelector("main") || document.body;
+      let maxH = Math.max(document.body.scrollHeight || 0, document.documentElement.scrollHeight || 0);
+      let cur = mainEl;
+      while (cur && cur !== document.documentElement) {
+        if (cur.scrollHeight > maxH) maxH = cur.scrollHeight;
+        cur = cur.parentElement;
+      }
+      return maxH;
+    };
+
+    await waitForProfilePageLoaded(15000);
+    smoothScrollToY(0);
+    await sleep(1000);
+
+    const { h1 } = collectTopCardActions();
+    const fullName = h1 ? h1.innerText.replace(/\s+/g, " ").trim() : profileId;
+    const topCardSection = h1 ? closestDeep(h1, "section, .artdeco-card") : null;
+    const clearTopHighlight = highlightSectionBlue(topCardSection);
+    await sleep(1000);
+    clearTopHighlight();
+
+    const locationText = getTopCardLocationText();
+    if (!isUnitedStatesLocation(locationText)) {
+      return {
+        success: true,
+        action: "skipped_location",
+        profileId,
+        profileName: fullName,
+        locationText,
+        message: `Skipped: Location "${locationText || "none"}" is not United States.`
+      };
+    }
+
+    // Smooth scroll animation down the profile until Education is found
+    let eduSection = findProfileSectionByHeading("Education");
+    for (const frac of [0.28, 0.52, 0.75, 0.92]) {
+      if (eduSection) break;
+      smoothScrollToY(Math.round(getScrollHeight() * frac));
+      await sleep(900);
+      eduSection = findProfileSectionByHeading("Education");
+    }
+
+    // Step 2: Wait 1 sec -> scroll Education to center of screen -> wait 1 sec -> blue border -> wait 1 sec -> check
+    await sleep(1000);
+    let clearEduHighlight = () => {};
+    if (eduSection) {
+      eduSection.scrollIntoView({ behavior: "smooth", block: "center" });
+      await sleep(1000);
+      clearEduHighlight = highlightSectionBlue(eduSection);
+    }
+    await sleep(1000);
+
+    const latestEnd = getLatestEducationEndDate(eduSection);
+    clearEduHighlight();
+    const eduFrom = parseInt(options.eduFrom, 10) || 2024;
+    const eduFromMonth = parseInt(options.eduFromMonth, 10) || 1;
+    const eduTo = parseInt(options.eduTo, 10) || 2027;
+    const eduToMonth = parseInt(options.eduToMonth, 10) || 12;
+    const minScore = Math.min(eduFrom * 12 + eduFromMonth, eduTo * 12 + eduToMonth);
+    const maxScore = Math.max(eduFrom * 12 + eduFromMonth, eduTo * 12 + eduToMonth);
+
+    let eduMatched = false;
+    if (latestEnd) {
+      if (latestEnd.hasMonth) {
+        const score = latestEnd.year * 12 + latestEnd.month;
+        eduMatched = score >= minScore && score <= maxScore;
+      } else {
+        eduMatched = (latestEnd.year * 12 + 12) >= minScore && (latestEnd.year * 12 + 1) <= maxScore;
+      }
+    }
+    const latestEndYear = latestEnd
+      ? (latestEnd.hasMonth ? `${latestEnd.month}/${latestEnd.year}` : `${latestEnd.year}`)
+      : null;
+
+    // Step 3: Scroll smoothly to Featured section -> wait 1 sec -> blue border -> wait 1 sec
+    const featuredSection = findProfileSectionByHeading("Featured");
+    const hasFeatured = Boolean(featuredSection);
+    if (featuredSection) {
+      featuredSection.scrollIntoView({ behavior: "smooth", block: "center" });
+      await sleep(800);
+      const clearFeatHighlight = highlightSectionBlue(featuredSection);
+      await sleep(1000);
+      clearFeatHighlight();
+    } else {
+      await sleep(1000);
+    }
+
+    // Scroll back smoothly to top-card so Contact Info / Connect happen visibly on screen
+    smoothScrollToY(0);
+    await sleep(1000);
+
+    if (eduMatched) {
+      const connectResult = await sendConnectionRequestOnProfile(
+        options.note,
+        options.withNote !== false
+      );
+      return {
+        success: Boolean(connectResult && connectResult.success),
+        action: connectResult && connectResult.success ? "connected" : "connect_failed",
+        profileId,
+        profileName: fullName,
+        locationText,
+        latestEndYear,
+        hasFeatured,
+        contactInfo: connectResult && connectResult.contactInfo,
+        connectResult,
+        message: connectResult ? connectResult.message : "Failed to connect."
+      };
+    }
+
+    // Education did NOT match -> open Contact Info (1 sec) visibly on screen and save if portfolio exists
+    const contactInfo = await openAndExtractContactInfo(profileId, fullName);
+    await sleep(1000);
+    const hasPortfolio = Boolean(contactInfo && contactInfo.portfolioUrl && contactInfo.portfolioUrl.trim());
+
+    if (hasPortfolio) {
+      return {
+        success: true,
+        action: "saved_portfolio",
+        profileId,
+        profileName: fullName,
+        locationText,
+        latestEndYear,
+        hasFeatured,
+        contactInfo,
+        message: `Edu (${latestEndYear ?? "N/A"}) outside range, saved portfolio.`
+      };
+    }
+
+    return {
+      success: true,
+      action: "skipped_education",
+      profileId,
+      profileName: fullName,
+      locationText,
+      latestEndYear,
+      hasFeatured,
+      message: `Skipped: Edu end year (${latestEndYear ?? "N/A"}) not in ${eduFrom}-${eduTo}.`
+    };
+  }
+
   window.__licExtMsgListener = (request, sender, sendResponse) => {
     console.log("[LinkedIn Extractor] Message received:", request.action);
     if (request.action === "START_EXTRACTION") {
@@ -2961,6 +3287,17 @@
             success: false,
             status: "error",
             message: err && err.message ? err.message : "Failed to send connection request."
+          })
+        );
+      return true;
+    } else if (request.action === "EVALUATE_AND_ACT_PROFILE") {
+      evaluateProfileAndAct(request.options || {})
+        .then((res) => sendResponse(res))
+        .catch((err) =>
+          sendResponse({
+            success: false,
+            action: "error",
+            message: err && err.message ? err.message : "Failed to evaluate profile."
           })
         );
       return true;

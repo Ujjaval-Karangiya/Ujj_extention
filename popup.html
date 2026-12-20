@@ -77,6 +77,45 @@
           <div id="review-open-lock-banner" class="open-lock-banner hidden"></div>
         </div>
 
+        <!-- AUTO PROFILE MATCH & CONNECT (FOR EXTRACTED / SEARCH IDs) -->
+        <div id="auto-match-card" class="card settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">🤖 Auto Open, Match &amp; Connect</span>
+            <span class="cap-counter-chip">US • Edu • Featured</span>
+          </div>
+          <div class="limits-control-grid">
+            <div class="limit-setting-col">
+              <label for="am-edu-from" class="setting-mini-label">🎓 Edu End From</label>
+              <div class="cap-input-row">
+                <select id="am-edu-from-month" class="select-rounds">
+                  <option value="1" selected>Jan</option><option value="2">Feb</option><option value="3">Mar</option>
+                  <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
+                  <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
+                  <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
+                </select>
+                <input type="number" id="am-edu-from" class="input-cap" min="1990" max="2035" value="2024" />
+              </div>
+            </div>
+            <div class="limit-setting-col">
+              <label for="am-edu-to" class="setting-mini-label">🎓 Edu End To</label>
+              <div class="cap-input-row">
+                <select id="am-edu-to-month" class="select-rounds">
+                  <option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option>
+                  <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
+                  <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
+                  <option value="10">Oct</option><option value="11">Nov</option><option value="12" selected>Dec</option>
+                </select>
+                <input type="number" id="am-edu-to" class="input-cap" min="1990" max="2035" value="2027" />
+              </div>
+            </div>
+          </div>
+          <div class="action-buttons">
+            <button type="button" id="btn-am-start" class="btn btn-primary">🤖 Start Auto-Match (Extracted IDs)</button>
+            <button type="button" id="btn-am-stop" class="btn btn-danger hidden">⏹ Stop Auto-Match</button>
+          </div>
+          <div id="am-status" class="review-connect-status hidden"></div>
+        </div>
+
 
 
         <!-- URL Input Card -->
