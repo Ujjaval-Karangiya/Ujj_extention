@@ -18,16 +18,19 @@
           <h1 class="title">LinkedIn Extractor</h1>
         </div>
         <div class="header-top-actions">
-          <span id="header-limits-pill" class="header-limits-pill" title="Requests sent / Profiles opened">0/50 • 0/50</span>
+          <span id="header-limits-pill" class="header-limits-pill" title="Requests sent / Profiles opened">0/50 •
+            0/50</span>
           <button id="tab-history-btn" class="header-settings-btn" title="Saved Sessions History">🕒</button>
           <button id="tab-settings-btn" class="header-settings-btn" title="Settings &amp; Customisation">⚙️</button>
         </div>
       </div>
       <div class="header-nav">
-        <button id="tab-extract-btn" class="nav-tab active"><span class="nav-tab-emoji">👤</span><span>Profiles</span></button>
-        <button id="tab-list-btn" class="nav-tab"><span class="nav-tab-emoji">📋</span><span>All</span><span id="tab-list-count" class="nav-tab-badge">0</span></button>
-        <button id="tab-contacts-btn" class="nav-tab"><span class="nav-tab-emoji">📇</span><span>Saved</span><span id="tab-contacts-count"
-            class="nav-tab-badge">0</span></button>
+        <button id="tab-extract-btn" class="nav-tab active"><span
+            class="nav-tab-emoji">👤</span><span>Profiles</span></button>
+        <button id="tab-list-btn" class="nav-tab"><span class="nav-tab-emoji">📋</span><span>All</span><span
+            id="tab-list-count" class="nav-tab-badge">0</span></button>
+        <button id="tab-contacts-btn" class="nav-tab"><span class="nav-tab-emoji">📇</span><span>Saved</span><span
+            id="tab-contacts-count" class="nav-tab-badge">0</span></button>
         <button id="tab-search-btn" class="nav-tab"><span class="nav-tab-emoji">🔍</span><span>Search</span></button>
       </div>
     </header>
@@ -77,44 +80,6 @@
           <div id="review-open-lock-banner" class="open-lock-banner hidden"></div>
         </div>
 
-        <!-- AUTO PROFILE MATCH & CONNECT (FOR EXTRACTED / SEARCH IDs) -->
-        <div id="auto-match-card" class="card settings-card">
-          <div class="connect-settings-header">
-            <span class="field-label connect-section-title">🤖 Auto Open, Match &amp; Connect</span>
-            <span class="cap-counter-chip">US • Edu • Featured</span>
-          </div>
-          <div class="limits-control-grid">
-            <div class="limit-setting-col">
-              <label for="am-edu-from" class="setting-mini-label">🎓 Edu End From</label>
-              <div class="cap-input-row">
-                <select id="am-edu-from-month" class="select-rounds">
-                  <option value="1" selected>Jan</option><option value="2">Feb</option><option value="3">Mar</option>
-                  <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
-                  <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
-                  <option value="10">Oct</option><option value="11">Nov</option><option value="12">Dec</option>
-                </select>
-                <input type="number" id="am-edu-from" class="input-cap" min="1990" max="2035" value="2024" />
-              </div>
-            </div>
-            <div class="limit-setting-col">
-              <label for="am-edu-to" class="setting-mini-label">🎓 Edu End To</label>
-              <div class="cap-input-row">
-                <select id="am-edu-to-month" class="select-rounds">
-                  <option value="1">Jan</option><option value="2">Feb</option><option value="3">Mar</option>
-                  <option value="4">Apr</option><option value="5">May</option><option value="6">Jun</option>
-                  <option value="7">Jul</option><option value="8">Aug</option><option value="9">Sep</option>
-                  <option value="10">Oct</option><option value="11">Nov</option><option value="12" selected>Dec</option>
-                </select>
-                <input type="number" id="am-edu-to" class="input-cap" min="1990" max="2035" value="2027" />
-              </div>
-            </div>
-          </div>
-          <div class="action-buttons">
-            <button type="button" id="btn-am-start" class="btn btn-primary">🤖 Start Auto-Match (Extracted IDs)</button>
-            <button type="button" id="btn-am-stop" class="btn btn-danger hidden">⏹ Stop Auto-Match</button>
-          </div>
-          <div id="am-status" class="review-connect-status hidden"></div>
-        </div>
 
 
 
@@ -200,6 +165,61 @@
             <div id="progress-bar" class="progress-bar"></div>
           </div>
         </div>
+        <!-- AUTO PROFILE MATCH & CONNECT (FOR EXTRACTED / SEARCH IDs) -->
+        <div id="auto-match-card" class="card settings-card">
+          <div class="connect-settings-header">
+            <span class="field-label connect-section-title">🤖 Auto Open, Match &amp; Connect</span>
+            <span class="cap-counter-chip">US • Edu • Featured</span>
+          </div>
+          <div class="limits-control-grid">
+            <div class="limit-setting-col">
+              <label for="am-edu-from" class="setting-mini-label">🎓 Edu End From</label>
+              <div class="cap-input-row">
+                <select id="am-edu-from-month" class="select-rounds">
+                  <option value="1" selected>Jan</option>
+                  <option value="2">Feb</option>
+                  <option value="3">Mar</option>
+                  <option value="4">Apr</option>
+                  <option value="5">May</option>
+                  <option value="6">Jun</option>
+                  <option value="7">Jul</option>
+                  <option value="8">Aug</option>
+                  <option value="9">Sep</option>
+                  <option value="10">Oct</option>
+                  <option value="11">Nov</option>
+                  <option value="12">Dec</option>
+                </select>
+                <input type="number" id="am-edu-from" class="input-cap" min="1990" max="2035" value="2024" />
+              </div>
+            </div>
+            <div class="limit-setting-col">
+              <label for="am-edu-to" class="setting-mini-label">🎓 Edu End To</label>
+              <div class="cap-input-row">
+                <select id="am-edu-to-month" class="select-rounds">
+                  <option value="1">Jan</option>
+                  <option value="2">Feb</option>
+                  <option value="3">Mar</option>
+                  <option value="4">Apr</option>
+                  <option value="5">May</option>
+                  <option value="6">Jun</option>
+                  <option value="7">Jul</option>
+                  <option value="8">Aug</option>
+                  <option value="9">Sep</option>
+                  <option value="10">Oct</option>
+                  <option value="11">Nov</option>
+                  <option value="12" selected>Dec</option>
+                </select>
+                <input type="number" id="am-edu-to" class="input-cap" min="1990" max="2035" value="2027" />
+              </div>
+            </div>
+          </div>
+          <div class="action-buttons">
+            <button type="button" id="btn-am-start" class="btn btn-primary">🤖 Start Auto-Match (Extracted IDs)</button>
+            <button type="button" id="btn-am-stop" class="btn btn-danger hidden">⏹ Stop Auto-Match</button>
+          </div>
+          <div id="am-status" class="review-connect-status hidden"></div>
+        </div>
+
       </section>
 
       <!-- 2. ALL PROFILES LIST VIEW -->
@@ -333,7 +353,8 @@
 
             <div class="runner-controls">
               <button type="button" id="btn-sp-auto-connect" class="btn btn-primary runner-btn">▶ Start</button>
-              <button type="button" id="btn-sp-pause-connect" class="btn btn-secondary runner-btn" disabled>⏸ Pause</button>
+              <button type="button" id="btn-sp-pause-connect" class="btn btn-secondary runner-btn" disabled>⏸
+                Pause</button>
               <button type="button" id="btn-sp-stop-connect" class="btn btn-danger runner-btn" disabled>⏹ Stop</button>
             </div>
 
@@ -386,198 +407,207 @@
 
           <!-- PEOPLE / PROFILE SEARCH PANEL -->
           <div id="search-people-panel" class="search-subpanel">
-          <div class="card settings-card">
-            <span class="field-label">💼 Role &amp; Skills</span>
-            <div class="search-chips-row" id="people-role-chips">
-              <button type="button" class="search-chip" data-value="Software Engineer">Software Eng</button>
-              <button type="button" class="search-chip" data-value="Full Stack Developer">Full Stack</button>
-              <button type="button" class="search-chip" data-value="Frontend Developer">Frontend</button>
-              <button type="button" class="search-chip" data-value="Backend Developer">Backend</button>
-              <button type="button" class="search-chip" data-value="Data Scientist">Data / ML</button>
-              <button type="button" class="search-chip" data-value="Product Manager">Product Mgr</button>
-              <button type="button" class="search-chip" data-value="DevOps Engineer">DevOps</button>
-              <button type="button" class="search-chip" data-value="UI UX Designer">UI/UX</button>
-              <button type="button" class="search-chip" data-value="Technical Recruiter">Recruiter</button>
-              <button type="button" class="search-chip" data-value="Founder">Founder</button>
+            <div class="card settings-card">
+              <span class="field-label">💼 Role &amp; Skills</span>
+              <div class="search-chips-row" id="people-role-chips">
+                <button type="button" class="search-chip" data-value="Software Engineer">Software Eng</button>
+                <button type="button" class="search-chip" data-value="Full Stack Developer">Full Stack</button>
+                <button type="button" class="search-chip" data-value="Frontend Developer">Frontend</button>
+                <button type="button" class="search-chip" data-value="Backend Developer">Backend</button>
+                <button type="button" class="search-chip" data-value="Data Scientist">Data / ML</button>
+                <button type="button" class="search-chip" data-value="Product Manager">Product Mgr</button>
+                <button type="button" class="search-chip" data-value="DevOps Engineer">DevOps</button>
+                <button type="button" class="search-chip" data-value="UI UX Designer">UI/UX</button>
+                <button type="button" class="search-chip" data-value="Technical Recruiter">Recruiter</button>
+                <button type="button" class="search-chip" data-value="Founder">Founder</button>
+              </div>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="sp-role" class="setting-mini-label">Role / Title</label>
+                  <input type="text" id="sp-role" class="search-input" placeholder="e.g. Software Engineer" />
+                </div>
+                <div class="limit-setting-col">
+                  <label for="sp-skills" class="setting-mini-label">Skills / Stack</label>
+                  <input type="text" id="sp-skills" class="search-input" placeholder="e.g. React, Python, AWS" />
+                </div>
+              </div>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="sp-company" class="setting-mini-label">Company</label>
+                  <input type="text" id="sp-company" class="search-input" placeholder="e.g. Google, Stripe" />
+                </div>
+                <div class="limit-setting-col">
+                  <label for="sp-extra" class="setting-mini-label">Extra Keywords</label>
+                  <input type="text" id="sp-extra" class="search-input" placeholder="e.g. Intern, New Grad" />
+                </div>
+              </div>
             </div>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="sp-role" class="setting-mini-label">Role / Title</label>
-                <input type="text" id="sp-role" class="search-input" placeholder="e.g. Software Engineer" />
-              </div>
-              <div class="limit-setting-col">
-                <label for="sp-skills" class="setting-mini-label">Skills / Stack</label>
-                <input type="text" id="sp-skills" class="search-input" placeholder="e.g. React, Python, AWS" />
+
+            <div class="card settings-card">
+              <span class="field-label">🎓 College &amp; Class Of Range</span>
+              <label for="sp-colleges" class="setting-mini-label">Colleges / Universities (comma or new line for
+                OR)</label>
+              <textarea id="sp-colleges" class="custom-note-textarea search-textarea" rows="2"
+                placeholder="Stanford University, MIT, UC Berkeley"></textarea>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="sp-grad-from" class="setting-mini-label">Class Of From</label>
+                  <input type="number" id="sp-grad-from" class="search-input" min="1980" max="2035"
+                    placeholder="2021" />
+                </div>
+                <div class="limit-setting-col">
+                  <label for="sp-grad-to" class="setting-mini-label">Class Of To</label>
+                  <input type="number" id="sp-grad-to" class="search-input" min="1980" max="2035" placeholder="2026" />
+                </div>
               </div>
             </div>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="sp-company" class="setting-mini-label">Company</label>
-                <input type="text" id="sp-company" class="search-input" placeholder="e.g. Google, Stripe" />
+
+            <div class="card settings-card">
+              <span class="field-label">📍 Location &amp; Network</span>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="sp-us-region" class="setting-mini-label">US Region</label>
+                  <select id="sp-us-region" class="select-rounds">
+                    <option value="">Any Location</option>
+                    <option value="103644278" selected>United States (All)</option>
+                    <option value="90000084">San Francisco Bay Area</option>
+                    <option value="90000070">New York City Area</option>
+                    <option value="90000091">Seattle, WA</option>
+                    <option value="90000064">Austin, TX</option>
+                    <option value="90000007">Boston, MA</option>
+                    <option value="90000049">Los Angeles, CA</option>
+                    <option value="90000014">Chicago, IL</option>
+                    <option value="remote">Remote (US)</option>
+                  </select>
+                </div>
+                <div class="limit-setting-col">
+                  <label for="sp-custom-location" class="setting-mini-label">Custom City / State</label>
+                  <input type="text" id="sp-custom-location" class="search-input" placeholder="e.g. Texas, Miami" />
+                </div>
               </div>
-              <div class="limit-setting-col">
-                <label for="sp-extra" class="setting-mini-label">Extra Keywords</label>
-                <input type="text" id="sp-extra" class="search-input" placeholder="e.g. Intern, New Grad" />
+              <div class="search-degree-row">
+                <label class="checkbox-container"><input type="checkbox" id="sp-deg-1"><span
+                    class="checkmark"></span><span class="checkbox-label">1st</span></label>
+                <label class="checkbox-container"><input type="checkbox" id="sp-deg-2" checked><span
+                    class="checkmark"></span><span class="checkbox-label">2nd</span></label>
+                <label class="checkbox-container"><input type="checkbox" id="sp-deg-3" checked><span
+                    class="checkmark"></span><span class="checkbox-label">3rd+</span></label>
+                <label class="checkbox-container"><input type="checkbox" id="sp-open-work"><span
+                    class="checkmark"></span><span class="checkbox-label">Open to Work</span></label>
+              </div>
+            </div>
+
+            <div class="card settings-card">
+              <span class="field-label">🧾 Query Preview</span>
+              <div id="sp-query-preview" class="search-query-preview">-</div>
+              <div class="action-buttons">
+                <button type="button" id="btn-sp-open" class="btn btn-primary">🔍 Open Profile Search on
+                  LinkedIn</button>
+                <button type="button" id="btn-sp-copy" class="btn btn-secondary">📋 Copy URL</button>
               </div>
             </div>
           </div>
 
-          <div class="card settings-card">
-            <span class="field-label">🎓 College &amp; Class Of Range</span>
-            <label for="sp-colleges" class="setting-mini-label">Colleges / Universities (comma or new line for OR)</label>
-            <textarea id="sp-colleges" class="custom-note-textarea search-textarea" rows="2"
-              placeholder="Stanford University, MIT, UC Berkeley"></textarea>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="sp-grad-from" class="setting-mini-label">Class Of From</label>
-                <input type="number" id="sp-grad-from" class="search-input" min="1980" max="2035" placeholder="2021" />
+          <!-- HIRING POSTS SEARCH PANEL -->
+          <div id="search-posts-panel" class="search-subpanel hidden">
+            <div class="card settings-card">
+              <span class="field-label">📢 Hiring Intent &amp; Role</span>
+              <div class="search-chips-row" id="posts-intent-chips">
+                <button type="button" class="search-chip active" data-value="hiring">hiring</button>
+                <button type="button" class="search-chip" data-value="we're hiring">we're hiring</button>
+                <button type="button" class="search-chip" data-value="looking for">looking for</button>
+                <button type="button" class="search-chip" data-value="join our team">join our team</button>
+                <button type="button" class="search-chip" data-value="send your resume">send resume</button>
+                <button type="button" class="search-chip" data-value="referral">referral</button>
               </div>
-              <div class="limit-setting-col">
-                <label for="sp-grad-to" class="setting-mini-label">Class Of To</label>
-                <input type="number" id="sp-grad-to" class="search-input" min="1980" max="2035" placeholder="2026" />
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="post-role" class="setting-mini-label">Target Role</label>
+                  <input type="text" id="post-role" class="search-input" placeholder="e.g. Software Engineer" />
+                </div>
+                <div class="limit-setting-col">
+                  <label for="post-skills" class="setting-mini-label">Tech / Keywords</label>
+                  <input type="text" id="post-skills" class="search-input" placeholder="e.g. React, Node, Java" />
+                </div>
+              </div>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="post-work-type" class="setting-mini-label">Work Mode</label>
+                  <select id="post-work-type" class="select-rounds">
+                    <option value="">Any</option>
+                    <option value="Remote">Remote</option>
+                    <option value="Hybrid">Hybrid</option>
+                    <option value="On-site">On-site</option>
+                  </select>
+                </div>
+                <div class="limit-setting-col">
+                  <label for="post-exp-level" class="setting-mini-label">Level</label>
+                  <select id="post-exp-level" class="select-rounds">
+                    <option value="">Any Level</option>
+                    <option value="Intern">Internship</option>
+                    <option value="New Grad">New Grad / Entry</option>
+                    <option value="Junior">Junior</option>
+                    <option value="Senior">Senior / Lead</option>
+                  </select>
+                </div>
               </div>
             </div>
-          </div>
 
-          <div class="card settings-card">
-            <span class="field-label">📍 Location &amp; Network</span>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="sp-us-region" class="setting-mini-label">US Region</label>
-                <select id="sp-us-region" class="select-rounds">
-                  <option value="">Any Location</option>
-                  <option value="103644278" selected>United States (All)</option>
-                  <option value="90000084">San Francisco Bay Area</option>
-                  <option value="90000070">New York City Area</option>
-                  <option value="90000091">Seattle, WA</option>
-                  <option value="90000064">Austin, TX</option>
-                  <option value="90000007">Boston, MA</option>
-                  <option value="90000049">Los Angeles, CA</option>
-                  <option value="90000014">Chicago, IL</option>
-                  <option value="remote">Remote (US)</option>
-                </select>
+            <div class="card settings-card">
+              <span class="field-label">🇺🇸 United States &amp; Specific Region</span>
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="post-us-region" class="setting-mini-label">US Region / State</label>
+                  <select id="post-us-region" class="select-rounds">
+                    <option value="United States" selected>United States (All)</option>
+                    <option value="San Francisco OR Bay Area OR California">California / Bay Area</option>
+                    <option value="New York OR NYC">New York / NYC</option>
+                    <option value="Texas OR Austin OR Dallas">Texas (Austin / Dallas)</option>
+                    <option value="Seattle OR Washington">Washington / Seattle</option>
+                    <option value="Boston OR Massachusetts">Massachusetts / Boston</option>
+                    <option value="Chicago OR Illinois">Illinois / Chicago</option>
+                    <option value="Atlanta OR Georgia">Georgia / Atlanta</option>
+                    <option value="Florida OR Miami">Florida</option>
+                    <option value="Remote US">Remote US</option>
+                    <option value="">Worldwide (No US filter)</option>
+                  </select>
+                </div>
+                <div class="limit-setting-col">
+                  <label for="post-custom-region" class="setting-mini-label">Custom US City / State</label>
+                  <input type="text" id="post-custom-region" class="search-input"
+                    placeholder="e.g. Denver, North Carolina" />
+                </div>
               </div>
-              <div class="limit-setting-col">
-                <label for="sp-custom-location" class="setting-mini-label">Custom City / State</label>
-                <input type="text" id="sp-custom-location" class="search-input" placeholder="e.g. Texas, Miami" />
+              <div class="limits-control-grid">
+                <div class="limit-setting-col">
+                  <label for="post-date-posted" class="setting-mini-label">Date Posted</label>
+                  <select id="post-date-posted" class="select-rounds">
+                    <option value="past-24h">Past 24 hours</option>
+                    <option value="past-week" selected>Past week</option>
+                    <option value="past-month">Past month</option>
+                    <option value="">Any time</option>
+                  </select>
+                </div>
+                <div class="limit-setting-col">
+                  <label for="post-sort-by" class="setting-mini-label">Sort By</label>
+                  <select id="post-sort-by" class="select-rounds">
+                    <option value="date_posted" selected>Latest</option>
+                    <option value="relevance">Top Match</option>
+                  </select>
+                </div>
               </div>
             </div>
-            <div class="search-degree-row">
-              <label class="checkbox-container"><input type="checkbox" id="sp-deg-1"><span class="checkmark"></span><span class="checkbox-label">1st</span></label>
-              <label class="checkbox-container"><input type="checkbox" id="sp-deg-2" checked><span class="checkmark"></span><span class="checkbox-label">2nd</span></label>
-              <label class="checkbox-container"><input type="checkbox" id="sp-deg-3" checked><span class="checkmark"></span><span class="checkbox-label">3rd+</span></label>
-              <label class="checkbox-container"><input type="checkbox" id="sp-open-work"><span class="checkmark"></span><span class="checkbox-label">Open to Work</span></label>
-            </div>
-          </div>
 
-          <div class="card settings-card">
-            <span class="field-label">🧾 Query Preview</span>
-            <div id="sp-query-preview" class="search-query-preview">-</div>
-            <div class="action-buttons">
-              <button type="button" id="btn-sp-open" class="btn btn-primary">🔍 Open Profile Search on LinkedIn</button>
-              <button type="button" id="btn-sp-copy" class="btn btn-secondary">📋 Copy URL</button>
-            </div>
-          </div>
-        </div>
-
-        <!-- HIRING POSTS SEARCH PANEL -->
-        <div id="search-posts-panel" class="search-subpanel hidden">
-          <div class="card settings-card">
-            <span class="field-label">📢 Hiring Intent &amp; Role</span>
-            <div class="search-chips-row" id="posts-intent-chips">
-              <button type="button" class="search-chip active" data-value="hiring">hiring</button>
-              <button type="button" class="search-chip" data-value="we're hiring">we're hiring</button>
-              <button type="button" class="search-chip" data-value="looking for">looking for</button>
-              <button type="button" class="search-chip" data-value="join our team">join our team</button>
-              <button type="button" class="search-chip" data-value="send your resume">send resume</button>
-              <button type="button" class="search-chip" data-value="referral">referral</button>
-            </div>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="post-role" class="setting-mini-label">Target Role</label>
-                <input type="text" id="post-role" class="search-input" placeholder="e.g. Software Engineer" />
-              </div>
-              <div class="limit-setting-col">
-                <label for="post-skills" class="setting-mini-label">Tech / Keywords</label>
-                <input type="text" id="post-skills" class="search-input" placeholder="e.g. React, Node, Java" />
-              </div>
-            </div>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="post-work-type" class="setting-mini-label">Work Mode</label>
-                <select id="post-work-type" class="select-rounds">
-                  <option value="">Any</option>
-                  <option value="Remote">Remote</option>
-                  <option value="Hybrid">Hybrid</option>
-                  <option value="On-site">On-site</option>
-                </select>
-              </div>
-              <div class="limit-setting-col">
-                <label for="post-exp-level" class="setting-mini-label">Level</label>
-                <select id="post-exp-level" class="select-rounds">
-                  <option value="">Any Level</option>
-                  <option value="Intern">Internship</option>
-                  <option value="New Grad">New Grad / Entry</option>
-                  <option value="Junior">Junior</option>
-                  <option value="Senior">Senior / Lead</option>
-                </select>
+            <div class="card settings-card">
+              <span class="field-label">🧾 Hiring Query Preview</span>
+              <div id="post-query-preview" class="search-query-preview">-</div>
+              <div class="action-buttons">
+                <button type="button" id="btn-post-open" class="btn btn-primary">📢 Open Hiring Posts on
+                  LinkedIn</button>
+                <button type="button" id="btn-post-copy" class="btn btn-secondary">📋 Copy Search URL</button>
               </div>
             </div>
           </div>
-
-          <div class="card settings-card">
-            <span class="field-label">🇺🇸 United States &amp; Specific Region</span>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="post-us-region" class="setting-mini-label">US Region / State</label>
-                <select id="post-us-region" class="select-rounds">
-                  <option value="United States" selected>United States (All)</option>
-                  <option value="San Francisco OR Bay Area OR California">California / Bay Area</option>
-                  <option value="New York OR NYC">New York / NYC</option>
-                  <option value="Texas OR Austin OR Dallas">Texas (Austin / Dallas)</option>
-                  <option value="Seattle OR Washington">Washington / Seattle</option>
-                  <option value="Boston OR Massachusetts">Massachusetts / Boston</option>
-                  <option value="Chicago OR Illinois">Illinois / Chicago</option>
-                  <option value="Atlanta OR Georgia">Georgia / Atlanta</option>
-                  <option value="Florida OR Miami">Florida</option>
-                  <option value="Remote US">Remote US</option>
-                  <option value="">Worldwide (No US filter)</option>
-                </select>
-              </div>
-              <div class="limit-setting-col">
-                <label for="post-custom-region" class="setting-mini-label">Custom US City / State</label>
-                <input type="text" id="post-custom-region" class="search-input" placeholder="e.g. Denver, North Carolina" />
-              </div>
-            </div>
-            <div class="limits-control-grid">
-              <div class="limit-setting-col">
-                <label for="post-date-posted" class="setting-mini-label">Date Posted</label>
-                <select id="post-date-posted" class="select-rounds">
-                  <option value="past-24h">Past 24 hours</option>
-                  <option value="past-week" selected>Past week</option>
-                  <option value="past-month">Past month</option>
-                  <option value="">Any time</option>
-                </select>
-              </div>
-              <div class="limit-setting-col">
-                <label for="post-sort-by" class="setting-mini-label">Sort By</label>
-                <select id="post-sort-by" class="select-rounds">
-                  <option value="date_posted" selected>Latest</option>
-                  <option value="relevance">Top Match</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
-          <div class="card settings-card">
-            <span class="field-label">🧾 Hiring Query Preview</span>
-            <div id="post-query-preview" class="search-query-preview">-</div>
-            <div class="action-buttons">
-              <button type="button" id="btn-post-open" class="btn btn-primary">📢 Open Hiring Posts on LinkedIn</button>
-              <button type="button" id="btn-post-copy" class="btn btn-secondary">📋 Copy Search URL</button>
-            </div>
-          </div>
-        </div>
         </div>
       </section>
 
@@ -618,7 +648,8 @@
           <div class="connect-settings-header">
             <span class="field-label connect-section-title">⏱️ Limits &amp; Cooldown Timer</span>
             <div class="connect-header-actions">
-              <button type="button" id="btn-lock-caps" class="btn-text hidden" title="Lock limits &amp; timer">🔒 Lock</button>
+              <button type="button" id="btn-lock-caps" class="btn-text hidden" title="Lock limits &amp; timer">🔒
+                Lock</button>
               <button id="btn-reset-caps" class="btn-text" title="Reset counters &amp; unlock timer">↺ Reset</button>
             </div>
           </div>
@@ -626,7 +657,8 @@
           <div class="emergency-unlock-row">
             <input type="password" id="input-emergency-password" class="input-emergency-password"
               placeholder="Password to edit timer..." autocomplete="off" />
-            <button type="button" id="btn-emergency-unlock" class="btn btn-primary btn-emergency-unlock">🔑 Unlock Edit</button>
+            <button type="button" id="btn-emergency-unlock" class="btn btn-primary btn-emergency-unlock">🔑 Unlock
+              Edit</button>
           </div>
           <div id="emergency-unlock-error" class="emergency-unlock-error hidden"></div>
 
@@ -686,50 +718,77 @@
 
           <div id="theme-swatch-grid" class="theme-swatch-grid">
             <button type="button" class="theme-swatch-card" data-theme="linkedin-dark">
-              <div class="swatch-bars"><span style="background:#111418"></span><span style="background:#1b1f24"></span><span style="background:#70b5f9"></span><span style="background:#0a66c2"></span></div>
+              <div class="swatch-bars"><span style="background:#111418"></span><span
+                  style="background:#1b1f24"></span><span style="background:#70b5f9"></span><span
+                  style="background:#0a66c2"></span></div>
               <span class="swatch-name">Dark</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="linkedin-light">
-              <div class="swatch-bars"><span style="background:#f4f2ee"></span><span style="background:#ffffff"></span><span style="background:#0a66c2"></span><span style="background:#191919"></span></div>
+              <div class="swatch-bars"><span style="background:#f4f2ee"></span><span
+                  style="background:#ffffff"></span><span style="background:#0a66c2"></span><span
+                  style="background:#191919"></span></div>
               <span class="swatch-name">Light</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="midnight-blue">
-              <div class="swatch-bars"><span style="background:#0f172a"></span><span style="background:#1e293b"></span><span style="background:#60a5fa"></span><span style="background:#2563eb"></span></div>
+              <div class="swatch-bars"><span style="background:#0f172a"></span><span
+                  style="background:#1e293b"></span><span style="background:#60a5fa"></span><span
+                  style="background:#2563eb"></span></div>
               <span class="swatch-name">Slate</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="emerald-green">
-              <div class="swatch-bars"><span style="background:#111715"></span><span style="background:#19221e"></span><span style="background:#4ea885"></span><span style="background:#2d7a5e"></span></div>
+              <div class="swatch-bars"><span style="background:#111715"></span><span
+                  style="background:#19221e"></span><span style="background:#4ea885"></span><span
+                  style="background:#2d7a5e"></span></div>
               <span class="swatch-name">Sage</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="royal-purple">
-              <div class="swatch-bars"><span style="background:#13141c"></span><span style="background:#1c1e2a"></span><span style="background:#8b93e6"></span><span style="background:#5259b5"></span></div>
+              <div class="swatch-bars"><span style="background:#13141c"></span><span
+                  style="background:#1c1e2a"></span><span style="background:#8b93e6"></span><span
+                  style="background:#5259b5"></span></div>
               <span class="swatch-name">Indigo</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="crimson-red">
-              <div class="swatch-bars"><span style="background:#171213"></span><span style="background:#211a1c"></span><span style="background:#d17078"></span><span style="background:#9e3d45"></span></div>
+              <div class="swatch-bars"><span style="background:#171213"></span><span
+                  style="background:#211a1c"></span><span style="background:#d17078"></span><span
+                  style="background:#9e3d45"></span></div>
               <span class="swatch-name">Burgundy</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="amber-gold">
-              <div class="swatch-bars"><span style="background:#161411"></span><span style="background:#211d18"></span><span style="background:#c9974c"></span><span style="background:#996d2f"></span></div>
+              <div class="swatch-bars"><span style="background:#161411"></span><span
+                  style="background:#211d18"></span><span style="background:#c9974c"></span><span
+                  style="background:#996d2f"></span></div>
               <span class="swatch-name">Bronze</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="ocean-teal">
-              <div class="swatch-bars"><span style="background:#101617"></span><span style="background:#182123"></span><span style="background:#4ca8a1"></span><span style="background:#2d7a74"></span></div>
+              <div class="swatch-bars"><span style="background:#101617"></span><span
+                  style="background:#182123"></span><span style="background:#4ca8a1"></span><span
+                  style="background:#2d7a74"></span></div>
               <span class="swatch-name">Harbour</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="rose-pink">
-              <div class="swatch-bars"><span style="background:#161215"></span><span style="background:#211b1f"></span><span style="background:#c47a8e"></span><span style="background:#8f475b"></span></div>
+              <div class="swatch-bars"><span style="background:#161215"></span><span
+                  style="background:#211b1f"></span><span style="background:#c47a8e"></span><span
+                  style="background:#8f475b"></span></div>
               <span class="swatch-name">Mauve</span>
             </button>
             <button type="button" class="theme-swatch-card" data-theme="slate-mint">
-              <div class="swatch-bars"><span style="background:#f8fafc"></span><span style="background:#ffffff"></span><span style="background:#0f766e"></span><span style="background:#0f172a"></span></div>
+              <div class="swatch-bars"><span style="background:#f8fafc"></span><span
+                  style="background:#ffffff"></span><span style="background:#0f766e"></span><span
+                  style="background:#0f172a"></span></div>
               <span class="swatch-name">Paper</span>
+            </button>
+            <button type="button" class="theme-swatch-card" data-theme="nano-banana">
+              <div class="swatch-bars"><span style="background:#15141c"></span><span
+                  style="background:#1f1d29"></span><span style="background:#d9aa3f"></span><span
+                  style="background:#3d3a4b"></span></div>
+              <span class="swatch-name">Banana</span>
             </button>
           </div>
 
           <div class="theme-preview-header">
             <span class="setting-mini-label">👁️ Theme Preview</span>
-            <button type="button" id="btn-apply-preview-theme" class="btn btn-primary btn-apply-theme">✓ Apply Theme</button>
+            <button type="button" id="btn-apply-preview-theme" class="btn btn-primary btn-apply-theme">✓ Apply
+              Theme</button>
           </div>
           <div id="theme-preview-box" class="theme-preview-box" data-theme="linkedin-dark">
             <div class="preview-card">
@@ -766,7 +825,8 @@
             <span class="checkmark"></span>
             <span class="checkbox-label">Show floating + button on LinkedIn profiles</span>
           </label>
-          <div id="fab-drag-hint" class="note-hint">Position is locked. Click "🔒 Locked" above to unlock and drag the + button on LinkedIn.</div>
+          <div id="fab-drag-hint" class="note-hint">Position is locked. Click "🔒 Locked" above to unlock and drag the +
+            button on LinkedIn.</div>
           <div class="limits-control-grid connect-caps-grid">
             <div class="limit-setting-col">
               <label for="input-fab-right" class="setting-mini-label">↔️ Right Space (px)</label>

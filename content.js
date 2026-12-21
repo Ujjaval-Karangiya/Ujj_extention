@@ -2185,7 +2185,8 @@
       "amber-gold": { bg: "#996d2f", hover: "#7d5824" },
       "ocean-teal": { bg: "#2d7a74", hover: "#23615c" },
       "rose-pink": { bg: "#8f475b", hover: "#733748" },
-      "slate-mint": { bg: "#0f766e", hover: "#0d5e58" }
+      "slate-mint": { bg: "#0f766e", hover: "#0d5e58" },
+      "nano-banana": { bg: "#3d3a4b", hover: "#2c2938" }
     };
 
     let currentCap = 50;
